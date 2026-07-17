@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Guerre des Missiles — 4 Bases, 2 IA évolutives</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { height:100%; }
+body {
+  font:13px/1.45 'Segoe UI', Roboto, -apple-system, sans-serif;
+  background:#0a0f1e; color:#c8d4e8; display:flex; height:100vh; overflow:hidden;
+}
+#main { flex:1; display:flex; flex-direction:column; min-width:0; }
+#topbar {
+  display:flex; align-items:center; gap:8px; padding:6px 10px;
+  background:#0e1628; border-bottom:1px solid #1c2b4a; flex-wrap:wrap;
+}
+#topbar button { background:#2d6ef0; color:#fff; border:0; border-radius:6px; padding:5px 10px; cursor:pointer; font-size:12px; font-weight:600; }
+#topbar button:hover { filter:brightness(1.15); }
+#speedBtns { display:flex; align-items:center; gap:3px; font-size:12px; color:#8899bb; }
+#speedBtns button { background:#1a2b4a; color:#c8d4e8; border:1px solid #2a4070; padding:4px 8px; font-weight:600; }
+#speedBtns button.on { background:#2d6ef0; border-color:#2d6ef0; color:#fff; }
+.info { font-size:12px; color:#8899bb; white-space:nowrap; }
+#simWrap { flex:1; display:flex; align-items:center; justify-content:center; background:#060a14; position:relative; min-height:0; }
+#sim { background:#0c1322; border:1px solid #1c2b4a; max-width:100%; max-height:100%; }
+#panel {
+  width:352px; min-width:352px; background:#0e1628; border-left:1px solid #1c2b4a;
+  overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:10px;
+}
+details { background:#111c33; border:1px solid #1c2b4a; border-radius:8px; padding:6px 10px; }
+summary { cursor:pointer; font-weight:700; font-size:12px; color:#3db8ff; text-transform:uppercase; letter-spacing:.8px; padding:2px 0; }
+.aiRow { border-left:4px solid #888; background:rgba(255,255,255,.04); border-radius:6px; padding:6px 8px; margin:5px 0; font-size:12px; }
+.aiRow .hd { display:flex; align-items:center; gap:6px; font-weight:700; }
+.aiRow .st { font-size:11px; color:#8899bb; margin-top:2px; }
+.bar { height:6px; background:#1c2b4a; border-radius:3px; overflow:hidden; margin:3px 0; }
+.bar > div { height:100%; border-radius:3px; transition:width .1s; }
+.slider-row { display:flex; flex-direction:column; gap:2px; margin:6px 0; }
+.slider-row label { font-size:11px; color:#8899bb; display:flex; justify-content:space-between; }
+.slider-row label span { color:#fff; font-weight:700; }
+input[type=range] { width:100%; accent-color:#2d6ef0; }
+input[type=checkbox] { accent-color:#2d6ef0; }
+.row { display:flex; align-items:center; gap:6px; margin:5px 0; flex-wrap:wrap; }
+.btn { background:#1a2b4a; color:#c8d4e8; border:1px solid #2a4070; border-radius:6px; padding:5px 9px; cursor:pointer; font-size:11px; font-weight:600; }
+.btn:hover { background:#243960; }
+select { background:#0c1322; color:#fff; border:1px solid #2a4070; border-radius:4px; padding:3px 5px; font-size:12px; }
+canvas.mini { background:#0c1322; border:1px solid #1c2b4a; border-radius:6px; width:100%; }
+.hint { font-size:10px; color:#5a6a88; line-height:1.6; margin:3px 0; }
+#journal { max-height:150px; overflow-y:auto; font:11px/1.5 ui-monospace, Menlo, monospace; background:#0c1322; border-radius:6px; padding:6px; margin-top:4px; }
+#journal div { border-bottom:1px solid #16233d; padding:1px 0; color:#aab6cc; }
+.legend { font-size:10px; color:#8899bb; line-height:1.8; }
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+h1 { font-size:14px; color:#3db8ff; letter-spacing:1px; text-transform:uppercase; }
+</style>
+</head>
+<body>
+<div id="main">
+  <div id="topbar">
+    <button id="pauseBtn">⏸ Pause</button>
+    <button id="nextBtn">⏭ Manche suivante</button>
+    <button id="resetBtn">🔄 Réinitialiser</button>
+    <span id="speedBtns">⏱
+      <button data-s="1" class="on">×1</button>
+      <button data-s="2">×2</button>
+      <button data-s="5">×5</button>
+      <button data-s="10">×10</button>
+      <button data-s="25">×25</button>
+      <button data-s="50">×50</button>
+    </span>
+    <span class="info" id="roundInfo"></span>
+    <span class="info" id="metricsInfo"></span>
+  </div>
+  <div id="simWrap"><canvas id="sim" width="820" height="820"></canvas></div>
+</div>
+
+<div id="panel">
+  <h1>Guerre des Missiles</h1>
+
+  <details open><summary>📊 IA & bases</summary><div id="statsBox"></div></details>
+
+  <details open><summary>🎛 Contrôles</summary>
+    <div class="row">Configuration : <select id="selConfig">
+      <option value="4ffa">4 bases (FFA)</option>
+      <option value="8ffa">8 bases (FFA)</option>
+      <option value="4x3">4 équipes de 3 (lignées)</option>
+    </select></div>
+    <div class="hint">Changer de configuration réinitialise la simulation (l'archive et les exports restent compatibles). Map minimale : ×3 pour 8 bases, ×4 pour les équipes. En mode lignées, chaque équipe = 3 variantes d'un même génome ; la com est partagée dans la lignée.</div>
+    <div class="slider-row"><label>PV des bases <span id="vBasePV">120</span></label><input type="range" id="sBasePV" min="30" max="400" step="10" value="120"></div>
+    <div class="slider-row"><label>Budget attaque / s (missiles standards) <span id="vBudgetA">14</span></label><input type="range" id="sBudgetA" min="2" max="60" step="1" value="14"></div>
+    <div class="slider-row"><label>Budget défense / s (intercepteurs) <span id="vBudgetD">14</span></label><input type="range" id="sBudgetD" min="2" max="60" step="1" value="14"></div>
+    <div class="slider-row"><label>Coût d'un missile <span id="vCost">10</span></label><input type="range" id="sCost" min="2" max="40" step="1" value="10"></div>
+    <div class="slider-row"><label>Cadence de tir min (s) <span id="vCooldown">0.6</span></label><input type="range" id="sCooldown" min="0.1" max="3" step="0.1" value="0.6"></div>
+    <div class="slider-row"><label>Durée d'une manche (s) <span id="vRoundLen">60</span></label><input type="range" id="sRoundLen" min="20" max="600" step="10" value="60"></div>
+    <div class="slider-row"><label>Largeur des bases <span id="vBaseW">120</span></label><input type="range" id="sBaseW" min="40" max="300" step="10" value="120"></div>
+    <div class="slider-row"><label>Énergie / portée des missiles <span id="vEnergy">100</span></label><input type="range" id="sEnergy" min="40" max="240" step="10" value="100"></div>
+    <div class="slider-row"><label>Périmètre d'observation des bases (×) <span id="vDefR">1.0</span></label><input type="range" id="sDefR" min="0.5" max="3" step="0.1" value="1"></div>
+    <div class="slider-row"><label>Personnalité individuelle des missiles <span id="vInstJ">0.10</span></label><input type="range" id="sInstJ" min="0" max="0.3" step="0.02" value="0.10"></div>
+    <div class="slider-row"><label>Taille de la map (×) <span id="vMap">2</span></label><input type="range" id="sMap" min="1" max="5" step="0.5" value="2"></div>
+    <div class="slider-row"><label>Taux de mutation max <span id="vMutR">18%</span></label><input type="range" id="sMutR" min="0" max="100" step="1" value="18"></div>
+    <div class="slider-row"><label>Amplitude de mutation max <span id="vMutA">0.30</span></label><input type="range" id="sMutA" min="0.05" max="1" step="0.05" value="0.3"></div>
+    <div class="hint">Auto-adaptation : chaque génome porte ses propres taux de mutation (σ, visibles dans les stats) qui évoluent avec lui — ces deux sliders ne fixent que les bornes maximales.</div>
+  </details>
+
+  <details><summary>🧩 Modules optionnels</summary>
+    <div class="row"><input type="checkbox" id="chkKillcam" checked><label for="chkKillcam">Kill-cam : ralenti 2 s quand une base tombe</label></div>
+    <div class="row"><input type="checkbox" id="chkHeatmap"><label for="chkHeatmap">Heatmap des impacts (s'estompe à chaque manche)</label></div>
+    <div class="row"><input type="checkbox" id="chkFriendly"><label for="chkFriendly">Tir ami : les missiles d'une même base peuvent s'entredétruire</label></div>
+    <div class="row"><input type="checkbox" id="chkObstacles"><label for="chkObstacles">Obstacles neutres au centre (régénérés chaque manche)</label></div>
+    <div class="row"><button class="btn" id="btnEdgeObs">🧱 Obstacles sur les bords : OFF</button><button class="btn" id="btnEdgeObsRegen">🎲 Replacer</button></div>
+    <div class="row"><input type="checkbox" id="chkInfEnergy"><label for="chkInfEnergy">Missiles à durée de vie illimitée : plus d'autodestruction, ils ne disparaissent qu'au combat ou hors terrain</label></div>
+    <div class="row"><input type="checkbox" id="chkInt" checked><label for="chkInt">Activer les intercepteurs (2ᵉ type : losange blanc, ne touche pas les bases, chasse les missiles)</label></div>
+    <div class="row"><input type="checkbox" id="chkCluster" checked><label for="chkCluster">Missiles à sous-munitions (porteur coût ×2, se scinde en 3 — moment du largage appris)</label></div>
+    <div class="row"><input type="checkbox" id="chkPvRegen"><label for="chkPvRegen">Régénération passive des PV hors menace établie (lente, tension tourelle/rush)</label></div>
+    <div class="row"><input type="checkbox" id="chkCurriculum"><label for="chkCurriculum">Apprentissage progressif : les types avancés (int/leurre/bélier/porteur) se débloquent au fil des manches</label></div>
+    <div class="row"><input type="checkbox" id="chkLeaderBonus" checked><label for="chkLeaderBonus">Prime leader : points ×2 gagnés contre la base en tête</label></div>
+    <div class="row"><input type="checkbox" id="chkRays"><label for="chkRays">Afficher les rayons de vision du missile suivi</label></div>
+    <div class="row">Spectateur / cerveau : <select id="selSpectator"></select></div>
+  </details>
+
+  <details><summary>🧠 Cerveaux des IA</summary>
+    <div class="row">Voir : <select id="selBrainKind"><option value="missile">IA-Missile (pilotage en vol)</option><option value="base">IA-Base (stratégie de tir)</option></select></div>
+    <div class="hint">Réseau de neurones du champion sélectionné. Vert = activation positive, rouge = négative. Cliquer un missile sur la carte inspecte SON cerveau d'instance (personnalité individuelle) à la place du gabarit.</div>
+    <div class="row" id="inspectRow" style="display:none"><span class="info" id="inspectLabel"></span><button class="btn" id="btnDeselect">✕ Revenir au gabarit</button></div>
+    <canvas id="brain" class="mini" width="328" height="200"></canvas>
+    <div class="row"><button class="btn" id="btnResetBase">🎲 Reset génomes bases</button><button class="btn" id="btnResetMissile">🎲 Reset génomes missiles</button></div>
+    <div class="hint">Réinitialise à des cerveaux aléatoires la population choisie uniquement (l'autre est conservée).</div>
+  </details>
+
+  <details><summary>📈 Évolution des fitness</summary>
+    <canvas id="graph" class="mini" width="328" height="120"></canvas>
+    <div class="legend">Une courbe par base, aux couleurs des camps — trait plein : fitness base · pointillé : fitness défense</div>
+  </details>
+
+  <details><summary>📊 Long terme & benchmark</summary>
+    <canvas id="ltGraph" class="mini" width="328" height="120"></canvas>
+    <div class="legend" id="ltLegend">Statistiques disponibles après quelques manches.</div>
+    <div class="hint">Vert : kills/manche · orange : σ moyen des bases · bleu : σ moyen des missiles · rose : taux d'obéissance aux ordres (chaque courbe normalisée). Points blancs : benchmark contre le champion gelé — au-dessus de la ligne médiane = progrès réel. Premier benchmark à la manche 75.</div>
+  </details>
+
+  <details><summary>💾 Export / Import</summary>
+    <div class="row"><button class="btn" id="btnExport">⬇ Exporter tout (JSON)</button>
+    <button class="btn" id="btnImport">⬆ Importer</button>
+    <input type="file" id="fileImport" accept=".json" style="display:none"></div>
+    <div class="row"><button class="btn" id="btnRestore">♻ Restaurer auto</button>
+    <button class="btn" id="btnSeed">🎲 Seed RNG…</button></div>
+    <div class="hint">Sauvegarde automatique dans le navigateur toutes les 5 manches. Le seed rend les manches reproductibles.</div>
+    <div class="row"><select id="selPreset"></select><button class="btn" id="btnPresetLoad">📂 Charger</button><button class="btn" id="btnPresetDel">🗑</button></div>
+    <div class="row"><input type="text" id="txtPresetName" placeholder="nom du préréglage" style="flex:1;background:#0c1322;color:#fff;border:1px solid #2a4070;border-radius:4px;padding:3px 6px;font-size:12px"><button class="btn" id="btnPresetSave">💾 Sauver les réglages</button></div>
+    <div class="hint">Préréglages : sauvegarde uniquement les réglages (sliders/cases/configuration), pas les génomes — pour comparer rapidement des configurations différentes.</div>
+  </details>
+
+  <details open><summary>📜 Journal</summary><div id="journal"></div></details>
+
+  <details><summary>❓ Règles</summary>
+    <div class="legend">
+      <b>Collision de face</b> (avant contre avant) → les deux missiles explosent, aucun point.<br>
+      <b>Toucher l'arrière</b> d'un missile ennemi → il est détruit, +points au tireur.<br>
+      <b>Toucher une base</b> ennemie → dégâts + gros bonus, bien plus que les kills de missiles.<br>
+      <b>Intercepteur</b> (losange blanc, 2ᵉ type) : ne touche pas les bases ; de face il détruit jusqu'à 3 missiles avant de tomber ; touche l'arrière d'un ennemi → ×3 points. Sa forme et sa taille évoluent (de façon limitée).<br>
+      <b>Défense périmétrique</b> (cercle pointillé) : détruire un missile ennemi dans le périmètre de sa base → +12, et +10 de plus si la base était sous menace établie (plafonné 90/manche). Se faire toucher −25 et vol de 8 budget, base détruite −120. Dernière base debout : +250.<br>
+      <b>Siège</b> : frapper la même base à moins de 3 s d'intervalle → bonus croissant (+8, +16… +40). Le défenseur qui brise un siège (≥3 frappes) en détruisant un missile de l'assiégeant gagne 5×niveau.<br>
+      <b>Salve</b> : 2 touches ou + sur la même base en 1,5 s → bonus croissant. <b>Fenêtre ouverte</b> : toucher une base dont la défense est à sec (budget &lt; coût d'un tir) → ×1,5.<br>
+      <b>Leurre</b> (silhouette translucide, ~30 % du coût d'un missile) : aucun dégât ; indiscernable d'un vrai missile pour les capteurs ennemis au-delà de 60 px ; le détruire ne rapporte presque rien et récompense son propriétaire.<br>
+      <b>Bouclier</b> (halo bleu) : 20 budget défense → +15 PV temporaires (max 40), 6 s minimum entre deux activations, expire après 8 s. Une frappe entièrement absorbée ne rapporte que demi-points. <b>Blocage</b> : mourir de face contre un missile qui fonçait sur sa base rapporte quand même (+18).<br>
+      <b>Charognard</b> : frapper une base touchée par un AUTRE camp il y a moins de 4,5 s → +35. <b>Embuscade</b> : kill près d'un obstacle → +6. <b>Pillage</b> : une base détruite lâche des caisses de budget (carrés dorés) ramassables par tous.<br>
+      <b>Zones de contrôle</b> (cercles pointillés) : un seul camp présent dans la zone → +2 budget/s. <b>Bélier</b> (barre blanche au nez) : 0 point en touchant une base nue, mais ×3 dégâts au bouclier et points proportionnels au bouclier détruit. <b>Sous-munitions</b> (option, coût ×2) : le porteur peut se scinder en 3, le moment du largage est appris. Les bases émettent un <b>canal de communication</b> (2 valeurs) perçu par leurs missiles — signification apprise.<br>
+      <b>Obstacles</b> : bloquent la vue des capteurs comme un mur (embuscades réelles), pas seulement le déplacement. Percuter un obstacle détruit le missile pour rien et est <b>puni</b> dans la fitness missile (plus sévèrement qu'un simple rebond de bord) — compteur « 💥obs » dans les stats quand l'option est active.<br>
+      <b>Benchmark</b> : toutes les 25 manches (dès la 75ᵉ), 3 manches d'évaluation opposent les champions ACTUELS à un champion GELÉ d'il y a ≥50 manches — la moyenne mesure le progrès réel et ne compte pas pour l'évolution. Max 7 intercepteurs en vol par base (anti-mur) ; au-delà de 20 kills/manche, les kills rapportent moitié prix.<br>
+      <b>Personnalité & ordres</b> : chaque missile reçoit au tir un clone légèrement bruité du cerveau de sa base (variation individuelle réglable via le slider « Personnalité individuelle », pas de nouveau génome). La base lui désigne aussi une cible (l'« ordre ») : s'il la frappe ou détruit un de ses missiles, bonus d'<b>obéissance</b> (« obéi » dans les stats, courbe rose dans le tableau long terme). Un missile qui dévie de l'ordre n'est ni bonifié ni pénalisé pour ça : la rébellion qui réussit garde sa récompense normale (et un message 🎲 signale les rébellions marquantes — élimination ou triple kill hors ordre), celle qui échoue est déjà punie par les malus d'errance/expiration existants.<br>
+      <b>Base à 0 PV</b> → éliminée. 2 IA évoluent : l'IA-Base décide quand/où tirer, l'IA-Missile pilote le missile en vol (viser l'arrière, esquiver, foncer sur une base). Manche = temps limite ou 1 survivante, puis évolution des deux populations.
+    </div>
+  </details>
+</div>
+
+<script>
+'use strict';
+/* ═══════════════ CONSTANTES ═══════════════ */
+const DT=1/60;
+const BASE_UNIT=820;                                // taille de référence (×1)
+let W=BASE_UNIT*2, H=BASE_UNIT*2;                    // map ×2 par défaut, éditable ×1 à ×5
+/* Palette maîtresse (8 camps max) */
+const ALL_NAMES=['Rouge','Bleu','Vert','Jaune','Orange','Violet','Cyan','Rose'];
+const ALL_HUES=[352,212,142,47,27,282,187,322];
+const ALL_CSS=['#ff5a66','#5aa0ff','#4fd47f','#ffd94f','#ff9040','#b06aff','#3fd6d6','#ff6fbf'];
+/* Configurations : FFA (équipes de 1) ou lignées (équipe = 3 variantes du même génome) */
+const CONFIGS={
+  '4ffa':{label:'4 bases (FFA)',            teams:[[0],[1],[2],[3]],                          minMap:1},
+  '8ffa':{label:'8 bases (FFA)',            teams:[[0],[1],[2],[3],[4],[5],[6],[7]],          minMap:3},
+  '4x3' :{label:'4 équipes de 3 (lignées)', teams:[[0,1,2],[3,4,5],[6,7,8],[9,10,11]],        minMap:4},
+};
+let NB=4, TEAMS=[[0],[1],[2],[3]], TEAM_SIZE=1, teamOfArr=[0,1,2,3];
+let NAMES=ALL_NAMES.slice(0,4), HUES=ALL_HUES.slice(0,4), CSS=ALL_CSS.slice(0,4);
+const sameTeam=(a,b)=>teamOfArr[a]===teamOfArr[b];
+const MARGIN=26;                                    // distance base ↔ bord
+let BASES=[];                                       // reconstruit par layoutBases() selon la configuration
+function layoutBases(){
+  BASES=[];
+  if(S.config==='4x3'){
+    // une équipe par bord, 3 bases à 1/4, 1/2 et 3/4 du bord
+    const edges=[
+      f=>({cx:W*f,cy:MARGIN,   dir:Math.PI/2,  axis:'h'}),   // Nord
+      f=>({cx:W*f,cy:H-MARGIN, dir:-Math.PI/2, axis:'h'}),   // Sud
+      f=>({cx:MARGIN,   cy:H*f, dir:0,          axis:'v'}),  // Ouest
+      f=>({cx:W-MARGIN, cy:H*f, dir:Math.PI,    axis:'v'}),  // Est
+    ];
+    edges.forEach(e=>[0.25,0.5,0.75].forEach(f=>BASES.push(e(f))));
+  } else if(S.config==='8ffa'){
+    BASES.push({cx:W/2,cy:MARGIN,   dir:Math.PI/2,  axis:'h'});
+    BASES.push({cx:W/2,cy:H-MARGIN, dir:-Math.PI/2, axis:'h'});
+    BASES.push({cx:MARGIN,  cy:H/2, dir:0,          axis:'v'});
+    BASES.push({cx:W-MARGIN,cy:H/2, dir:Math.PI,    axis:'v'});
+    const cm=MARGIN+60;                             // coins légèrement rentrés
+    BASES.push({cx:cm,  cy:cm,   dir:Math.PI/4,    axis:'h'});
+    BASES.push({cx:W-cm,cy:cm,   dir:3*Math.PI/4,  axis:'h'});
+    BASES.push({cx:cm,  cy:H-cm, dir:-Math.PI/4,   axis:'h'});
+    BASES.push({cx:W-cm,cy:H-cm, dir:-3*Math.PI/4, axis:'h'});
+  } else {                                          // 4ffa : Nord, Sud, Ouest, Est
+    BASES.push({cx:W/2,cy:MARGIN,   dir:Math.PI/2,  axis:'h'});
+    BASES.push({cx:W/2,cy:H-MARGIN, dir:-Math.PI/2, axis:'h'});
+    BASES.push({cx:MARGIN,  cy:H/2, dir:0,          axis:'v'});
+    BASES.push({cx:W-MARGIN,cy:H/2, dir:Math.PI,    axis:'v'});
+  }
+}
+// Applique une configuration : équipes, couleurs, layout, populations (les dimensions de réseaux ne changent pas,
+// grâce à la perception « 3 ennemis les plus proches » — archives et exports restent compatibles entre configs)
+function setupConfig(key){
+  const cfg=CONFIGS[key]||CONFIGS['4ffa']; S.config=key;
+  TEAMS=cfg.teams.map(t=>t.slice());
+  NB=TEAMS.reduce((s,t)=>s+t.length,0);
+  TEAM_SIZE=TEAMS[0].length;
+  teamOfArr=new Array(NB); TEAMS.forEach((t,ti)=>t.forEach(i=>teamOfArr[i]=ti));
+  NAMES=[];HUES=[];CSS=[];
+  if(TEAM_SIZE>1){
+    TEAMS.forEach((t,ti)=>t.forEach((_,k)=>{NAMES.push(ALL_NAMES[ti]+'·'+'ABC'[k]);HUES.push(ALL_HUES[ti]);CSS.push(ALL_CSS[ti]);}));
+  } else {
+    for(let i=0;i<NB;i++){NAMES.push(ALL_NAMES[i]);HUES.push(ALL_HUES[i]);CSS.push(ALL_CSS[i]);}
+  }
+  layoutBases(); initAIs(); rebuildSpectator();
+}
+
+// Réseau missile : 7 rayons × 5 signaux + énergie + vitesse + boussole (sin, cos, dist) + type
+// + alerte défensive (menace sur ma base, direction maison) + mémoire récurrente (2 sorties réinjectées)
+// + canal de communication de la base (2) + boussole vers la zone de contrôle la plus proche (3)
+// sorties : tourner, accélérer, mém.×2, larguer (sous-munitions)
+const M_MEM=2;
+// +3 : cap vers la cible que la base a explicitement DÉSIGNÉE en tirant (l'« ordre »),
+// distinct de la boussole générique du plus proche — permet d'apprendre à obéir ou à s'en écarter.
+const M_RAYS=7, M_SIG=5, M_IN=M_RAYS*M_SIG+6+3+M_MEM+2+3+3, M_HID=16, M_OUT=3+M_MEM;
+// Personnalité individuelle : chaque missile reçoit au tir un clone légèrement bruité du cerveau de sa base
+// (variation jetable, propre à ce vol — le génome évolué reste le gabarit partagé, pas cette instance).
+const INST_JITTER_RATE=0.05;   // taux fixe : ~5 % des poids sont concernés par le jitter d'instance
+const M_FOV=140*Math.PI/180, M_RANGE=190;
+const SCELL=M_RANGE+10;   // cellule de la grille de PERCEPTION : ≥ portée des capteurs → un voisinage 3×3 suffit toujours
+// Réseau base : perception stratégique (PV, budgets, ennemis, menace, missiles en vol, temps restant)
+// + vision : 8 secteurs à 360° qui détectent les missiles ennemis dans le périmètre d'observation
+const B_SECT=8;
+// +3 : intercepteurs en vol par ennemi (« fenêtre ouverte ») · out[6] : bouclier · out[7..8] : canal de communication
+const B_IN=15+B_SECT+3, B_HID=10, B_OUT=9;          // out: [tirer, cible0, cible1, cible2, jitter, type, bouclier, com1, com2]
+// Cadences d'évolution DÉCOUPLÉES : l'IA-Base n'a qu'un seul essai par manche (estimation bruitée) → moyennée
+// plus longtemps ; l'IA-Missile est déjà échantillonnée par dizaines de tirs à chaque manche → peut évoluer plus vite.
+const GENS_PER_BASE=5, GENS_PER_MISSILE=2;
+
+const MIS_SPEED=210, MIS_TURN=3.4, MIS_LEN=13, REAR_R=5;
+
+/* ═══════════════ UTILS ═══════════════ */
+// RNG seedé (mulberry32) : manches reproductibles pour le débogage et les comparaisons A/B de réglages
+let rngState=(Date.now()^(Math.random()*0x7fffffff))>>>0, rngSeed0=rngState;
+function R(){rngState=rngState+0x6D2B79F5|0;let t=Math.imul(rngState^rngState>>>15,1|rngState);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}
+function setSeed(s){rngState=s>>>0;rngSeed0=rngState;}
+const rnd=(a,b)=>a+R()*(b-a);
+const irnd=n=>R()*n|0;
+const gauss=()=>{let s=0;for(let i=0;i<4;i++)s+=R();return (s-2)/1.2;};
+const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+const normAng=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a;};
+// Échappe les caractères HTML spéciaux avant toute insertion via innerHTML. Nécessaire pour les champs texte
+// libres pouvant provenir d'un fichier de sauvegarde IMPORTÉ (donc potentiellement forgé par un tiers) —
+// sans ça, un nom malveillant dans l'archive pourrait injecter du HTML/JS exécutable (XSS stocké).
+const escapeHtml=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+// Fusionne src dans target en écartant les clés dangereuses (__proto__/constructor/prototype) — src peut
+// provenir d'un fichier importé ou du localStorage, jamais garanti bénin ; Object.assign brut permettrait
+// une pollution de prototype via une clé "__proto__" forgée.
+const safeAssign=(target,src)=>{ if(!src||typeof src!=='object')return target;
+  for(const k of Object.keys(src)) if(k!=='__proto__'&&k!=='constructor'&&k!=='prototype') target[k]=src[k];
+  return target; };
+
+/* ═══════════════ CERVEAU (réseau dense 1 couche cachée) ═══════════════ */
+class Brain {
+  constructor(nIn,nHid,nOut,init=true){
+    this.nIn=nIn; this.nHid=nHid; this.nOut=nOut;
+    this.w1=new Float32Array(nIn*nHid); this.b1=new Float32Array(nHid);
+    this.w2=new Float32Array(nHid*nOut); this.b2=new Float32Array(nOut);
+    // auto-adaptation : taux (sigR) et amplitude (sigA) de mutation portés par le génome — ils évoluent avec lui
+    this.sigR=0.05+R()*0.25; this.sigA=0.1+R()*0.4;
+    if(init){
+      for(let i=0;i<this.w1.length;i++) this.w1[i]=gauss()*0.6;
+      for(let i=0;i<this.w2.length;i++) this.w2[i]=gauss()*0.6;
+      for(let i=0;i<nHid;i++) this.b1[i]=gauss()*0.3;
+      for(let i=0;i<nOut;i++) this.b2[i]=gauss()*0.3;
+    }
+    this.lastIn=new Float32Array(nIn); this.lastHid=new Float32Array(nHid); this.lastOut=new Float32Array(nOut);
+  }
+  forward(inp){
+    const h=this.lastHid,o=this.lastOut; this.lastIn.set(inp);
+    for(let j=0;j<this.nHid;j++){let s=this.b1[j];for(let i=0;i<this.nIn;i++)s+=this.w1[i*this.nHid+j]*inp[i];h[j]=Math.tanh(s);}
+    for(let k=0;k<this.nOut;k++){let s=this.b2[k];for(let j=0;j<this.nHid;j++)s+=this.w2[j*this.nOut+k]*h[j];o[k]=Math.tanh(s);}
+    return o;
+  }
+  clone(){const b=new Brain(this.nIn,this.nHid,this.nOut,false);b.w1.set(this.w1);b.b1.set(this.b1);b.w2.set(this.w2);b.b2.set(this.b2);b.sigR=this.sigR;b.sigA=this.sigA;return b;}
+  mutate(rate,amp){const m=a=>{for(let i=0;i<a.length;i++)if(R()<rate)a[i]+=gauss()*amp;};m(this.w1);m(this.b1);m(this.w2);m(this.b2);return this;}
+  // Auto-adaptation (stratégies d'évolution) : les σ mutent D'ABORD (log-normal), puis mutent les poids.
+  // Un génome qui explore au bon dosage survit → le bon dosage se sélectionne tout seul.
+  // Planchers relevés (5 %/8 % au lieu de 1 %/2 %) : un σ trop bas s'auto-renforce (mutant proche du parent =
+  // plus souvent sélectionné = σ encore plus bas), ce qui gèle l'exploration et fait apparaître des CLONES
+  // bit-identiques entre bases différentes — le plancher garantit une mutation toujours perceptible.
+  selfMutate(boost,capR,capA){
+    this.sigR=clamp(this.sigR*Math.exp(gauss()*0.25), 0.05, capR);
+    this.sigA=clamp(this.sigA*Math.exp(gauss()*0.25), 0.08, capA);
+    // au moins 1 poids garanti muté par appel : un rate trop faible pouvait ne toucher AUCUN poids
+    // sur un grand réseau, produisant un clone parfait au lieu d'un mutant
+    const rate=Math.max(Math.min(1,this.sigR*boost), 4/this.w1.length);
+    return this.mutate(rate, this.sigA*boost);
+  }
+  toJSON(){return{n:[this.nIn,this.nHid,this.nOut],sig:[this.sigR,this.sigA],w1:[...this.w1],b1:[...this.b1],w2:[...this.w2],b2:[...this.b2]};}
+  static fromJSON(o){const b=new Brain(o.n[0],o.n[1],o.n[2],false);b.w1.set(o.w1);b.b1.set(o.b1);b.w2.set(o.w2);b.b2.set(o.b2);if(o.sig){b.sigR=o.sig[0];b.sigA=o.sig[1];}return b;}
+  // recharge SEULEMENT si les dimensions correspondent au réseau actuel (sinon les croisements produiraient des NaN)
+  static fromJSONChecked(o,nIn,nHid,nOut){
+    if(!o||!o.n||o.n[0]!==nIn||o.n[1]!==nHid||o.n[2]!==nOut) return null;
+    return Brain.fromJSON(o);
+  }
+  static cross(a,b){ // enfant : MÉLANGE pondéré poids par poids (pas un échange binaire) — préserve mieux
+    const c=a.clone();                                             // les groupes de poids co-adaptés d'un parent
+    const blend=(dst,src)=>{const n=Math.min(dst.length,src.length);for(let i=0;i<n;i++){const t=R();dst[i]=dst[i]*t+src[i]*(1-t);}};
+    blend(c.w1,b.w1);blend(c.b1,b.b1);blend(c.w2,b.w2);blend(c.b2,b.b2);
+    c.sigR=R()<0.5?a.sigR:b.sigR; c.sigA=R()<0.5?a.sigA:b.sigA;   // les σ se transmettent aussi
+    return c;
+  }
+}
+
+/* ═══════════════ ÉTAT GLOBAL ═══════════════ */
+const S={basePV:120,budgetRateA:14,budgetRateD:14,cost:10,cooldown:0.6,roundLen:60,baseW:120,energyMax:100,
+ mutR:0.18,mutA:0.30,simSpeed:1,killcam:true,heatmap:false,friendly:false,obstacles:false,edgeObstacles:false,leaderBonus:true,showRays:false,infiniteEnergy:false,mapScale:2,interceptors:true,defRMult:1,cluster:true,config:'4ffa',instJitter:0.10,pvRegen:false,curriculum:false};
+let ais=[], missiles=[], particles=[], obstacles=[], crates=[];
+let lastBaseHit=[];                                 // dernière frappe reçue par base : {t, by} (bonus charognard)
+let zones=[];                                       // zones de contrôle : revenu territorial pour le camp seul présent
+let evalRound=false, evalSaved=null, evalRef=0, evalLeft=0, evalAcc=0, evalIdx=null;   // benchmark : 3 manches vs champion gelé
+let snapshots=[], benchHistory=[], statsLog=[];     // instantanés de champions · résultats benchmark · stats long terme
+let round=1, roundTime=0, paused=false, slowmoUntil=-1, spectator=0;
+let inspectMissile=null;   // missile cliqué à inspecter (affiche SON cerveau d'instance, pas le gabarit)
+let leaderId=-1, elimCount=0;
+let history=[];                                     // {f:[4 fitness]}
+let hofMissile={f:-1,brain:null}, hofBase={f:-1,brain:null};
+// Archive des champions PAR ACTION : chaque spécialité conserve la meilleure paire de cerveaux jamais vue.
+// Cliquet anti-régression : l'exploration peut être violente, les acquis de chaque domaine sont à l'abri ici.
+let hofSpec={atk:null,def:null,duel:null,opp:null};   // entrées : {f, baseBrain, missileBrain, name, round}
+let specRot=0;                                        // rotation de la réinjection
+const SPECS={
+  atk :{icon:'⚔️', label:'attaque',      score:a=>a.baseHits*40+a.destroyed*200,             ok:a=>a.baseHits>=2},
+  def :{icon:'🛡️', label:'défense',      score:a=>a.fitDef,                                  ok:a=>a.defKills>=2},
+  duel:{icon:'🤺', label:'duel',         score:a=>a.kills*15+a.ambushes*5-a.frontals,        ok:a=>a.kills>=3},
+  opp :{icon:'🦊', label:'opportunisme', score:a=>a.scav*40+a.decBaits*10+a.cratesGot*15+Math.round(a.zoneT*2), ok:a=>(a.scav+a.decBaits+a.cratesGot)>=1||a.zoneT>=8},
+};
+let heat=null;                                      // Float32Array heatmap grille
+const HG=40; let heatW=Math.ceil(W/HG), heatH=Math.ceil(H/HG);
+function computeHeatDims(){heatW=Math.ceil(W/HG);heatH=Math.ceil(H/HG);}
+let metrics={firstKill:-1,firstBaseHit:-1};
+
+/* ═══════════════ IA (une par base) ═══════════════ */
+function makeAI(id){
+  return {id, color:id+1, name:NAMES[id],
+    lineageBase:id, lineageMissile:id,                // suivi de généalogie (diagnostic de diversité, pur affichage)
+    baseBrain:new Brain(B_IN,B_HID,B_OUT), missileBrain:new Brain(M_IN,M_HID,M_OUT),
+    intGene:{size:rnd(1.0,1.4), wide:rnd(0.5,0.7)},   // forme/taille de l'intercepteur (évolution limitée)
+    pv:S.basePV, shield:0, shieldCd:0, shieldT:0, shields:0, budgetA:40, budgetD:40, cooldownT:0,
+    points:0, kills:0, frontals:0, baseHits:0, destroyed:0, missilesFired:0,
+    shapeM:0, firedStd:0, firedInt:0, firedDec:0, defKills:0, defPts:0, wallTime:0, expired:0, bounces:0, obstacleHits:0,
+    blocks:0, ambushes:0, decBaits:0, scav:0, cratesGot:0, noFireT:0, idle40:0, zoneT:0, comm:[0,0], obeyed:0,
+    siegeT:Array(NB).fill(-9), siegeC:Array(NB).fill(0), salvoT:Array(NB).fill(-9), salvoC:Array(NB).fill(0), threatT:0, awayTime:0,
+    basesTouched:Array(NB).fill(false),
+    eliminated:false, elimOrder:-1,
+    fitBase:0, fitMissile:0, fitDef:0, fitHistB:[], fitHistM:[]};
+}
+function resetAIsRound(){
+  ais.forEach(a=>{a.pv=S.basePV;a.shield=0;a.shieldCd=0;a.shieldT=0;a.shields=0;a.budgetA=40;a.budgetD=40;a.cooldownT=0;a.points=0;a.kills=0;a.frontals=0;
+    a.baseHits=0;a.destroyed=0;a.missilesFired=0;a.eliminated=false;a.elimOrder=-1;
+    a.shapeM=0;a.firedStd=0;a.firedInt=0;a.firedDec=0;a.defKills=0;a.defPts=0;a.wallTime=0;a.expired=0;a.bounces=0;a.obstacleHits=0;
+    a.blocks=0;a.ambushes=0;a.decBaits=0;a.scav=0;a.cratesGot=0;a.noFireT=0;a.idle40=0;a.zoneT=0;a.comm=[0,0];a.obeyed=0;
+    a.siegeT=Array(NB).fill(-9);a.siegeC=Array(NB).fill(0);a.salvoT=Array(NB).fill(-9);a.salvoC=Array(NB).fill(0);a.threatT=0;a.awayTime=0;
+    a.basesTouched=Array(NB).fill(false);});
+}
+let lineageCounter=0;   // prochain id de lignée disponible pour les immigrantes/résurrections
+function initAIs(){ais=[];lineageCounter=NB;for(let i=0;i<NB;i++)ais.push(makeAI(i));}
+// Les 3 ennemis les plus proches (hors équipe), vivants d'abord — perception de taille constante quel que soit NB
+function nearestEnemies(id,n){
+  const me=BASES[id], list=[];
+  for(let i=0;i<NB;i++){ if(sameTeam(i,id))continue; list.push(i); }
+  list.sort((a,b)=>{
+    const ea=ais[a].eliminated?1:0, eb=ais[b].eliminated?1:0;
+    if(ea!==eb)return ea-eb;
+    const da=(BASES[a].cx-me.cx)**2+(BASES[a].cy-me.cy)**2, db=(BASES[b].cx-me.cx)**2+(BASES[b].cy-me.cy)**2;
+    return da-db;
+  });
+  const out=list.slice(0,n); while(out.length<n)out.push(null); return out;
+}
+
+/* ═══════════════ MISSILE ═══════════════ */
+let nextMid=1;
+function baseGeom(id){
+  const b=BASES[id], hw=S.baseW/2;
+  if(b.axis==='h') return {x0:b.cx-hw,y0:b.cy-14,x1:b.cx+hw,y1:b.cy+14};
+  return {x0:b.cx-14,y0:b.cy-hw,x1:b.cx+14,y1:b.cy+hw};
+}
+function spawnMissile(ai, angle, type, orderTgt=-1){
+  const b=BASES[ai.id];
+  const isInt = type==='int', isClu = type==='clu';
+  const size = isInt ? ai.intGene.size : 1;
+  // compromis de forme : gros = lent, blindage 4, arrière facile à toucher · petit = rapide, blindage 2
+  const spdF = isInt ? 1/size : (isClu ? 0.85 : 1);   // le porteur de sous-munitions est lourd donc plus lent
+  missiles.push({id:nextMid++, owner:ai.id, color:ai.color, type,   // 'std' | 'int' | 'dec' | 'ram' | 'clu'
+    x:b.cx+Math.cos(angle)*20, y:b.cy+Math.sin(angle)*20,
+    angle, speed:MIS_SPEED*0.6*spdF, energy:S.energyMax, alive:true, age:0, kills:0, spdF,
+    mem:new Float32Array(M_MEM),                      // mémoire récurrente du pilote
+    trail:[], trailT:0,                                // traînée de vol (affichage)
+    orderTgt,                                          // la cible que la base lui a désignée en tirant (l'« ordre »)
+    brain:ai.missileBrain.clone().mutate(INST_JITTER_RATE,S.instJitter),   // personnalité individuelle de ce vol
+    len:MIS_LEN*(isInt?size:(isClu?1.25:1)), wide:isInt?ai.intGene.wide:0.42, rearR:isInt?REAR_R*size:REAR_R,
+    frontHP:isInt?clamp(Math.round(size*2.6),2,4):1});
+  ai.missilesFired++;
+  ai.noFireT=0;                                       // remet à zéro le chrono « 40 s sans tirer »
+  if(isInt) ai.firedInt++; else if(type==='dec') ai.firedDec++; else ai.firedStd++;
+}
+// Scission d'un porteur : 3 sous-munitions en éventail, héritent de la vitesse, d'une part de l'énergie et de l'ordre du parent
+function splitCluster(m){
+  m.alive=false; boom(m.x,m.y,CSS[m.owner],8);
+  for(let k=-1;k<=1;k++){
+    missiles.push({id:nextMid++, owner:m.owner, color:m.color, type:'sub',
+      x:m.x, y:m.y, angle:normAng(m.angle+k*0.35), speed:m.speed, energy:Math.max(30,m.energy*0.8),
+      alive:true, age:0, kills:0, spdF:1, mem:new Float32Array(M_MEM), trail:[], trailT:0,
+      orderTgt:m.orderTgt, brain:ais[m.owner].missileBrain.clone().mutate(INST_JITTER_RATE,S.instJitter),
+      len:MIS_LEN*0.75, wide:0.42, rearR:REAR_R*0.8, frontHP:1});
+  }
+}
+const mFront=m=>[m.x+Math.cos(m.angle)*m.len, m.y+Math.sin(m.angle)*m.len];
+const mRear =m=>[m.x-Math.cos(m.angle)*m.len*0.7, m.y-Math.sin(m.angle)*m.len*0.7];
+
+/* ═══════════════ PERCEPTION MISSILE ═══════════════ */
+const mInp=new Float32Array(M_IN);
+// sg = grille spatiale de perception construite une fois par step (voir step()) — évite de scanner
+// TOUS les missiles pour chacun (O(n²)), déterminant dès que beaucoup de missiles volent (8+ bases)
+function senseMissile(m, sg){
+  mInp.fill(0);
+  const rayW=M_FOV/(M_RAYS-1);
+  // occlusion : distance du premier OBSTACLE rencontré sur chaque rayon — un obstacle bloque la vue
+  // comme un mur, pas seulement le déplacement (embuscades tactiquement réelles, pas juste un bonus de proximité)
+  const rayObs=new Float32Array(M_RAYS).fill(M_RANGE);
+  if(obstacles.length) for(let r=0;r<M_RAYS;r++){
+    const a=m.angle+(r*rayW-M_FOV/2), rdx=Math.cos(a), rdy=Math.sin(a);
+    for(const ob of obstacles){
+      const ox=ob.x-m.x, oy=ob.y-m.y, proj=ox*rdx+oy*rdy;
+      if(proj<0) continue;                                          // obstacle derrière le missile
+      const perp2=ox*ox+oy*oy-proj*proj;
+      if(perp2>ob.r*ob.r) continue;                                 // le rayon rate le cercle
+      const t=proj-Math.sqrt(ob.r*ob.r-perp2);
+      if(t>=0 && t<rayObs[r]) rayObs[r]=t;
+    }
+  }
+  // autres missiles : avant (danger frontal) / arrière (cible) / allié — uniquement les cellules voisines
+  const gx=clamp((m.x/sg.cell)|0,0,sg.gw-1), gy=clamp((m.y/sg.cell)|0,0,sg.gh-1);
+  for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){
+    const nx=gx+ox, ny=gy+oy; if(nx<0||nx>=sg.gw||ny<0||ny>=sg.gh) continue;
+    const cell=sg.map.get(ny*sg.gw+nx); if(!cell) continue;
+    for(const o of cell){
+      if(o===m||!o.alive) continue;
+      const dx=o.x-m.x, dy=o.y-m.y, d2=dx*dx+dy*dy;
+      if(d2>M_RANGE*M_RANGE) continue;
+      if(o.type==='dec'&&!sameTeam(o.owner,m.owner)&&d2<3600) continue;   // leurre démasqué à <60 px : il disparaît des capteurs
+      const rel=normAng(Math.atan2(dy,dx)-m.angle);
+      if(Math.abs(rel)>M_FOV/2) continue;
+      const idx=clamp(Math.round((rel+M_FOV/2)/rayW),0,M_RAYS-1);
+      if(Math.sqrt(d2)>rayObs[idx]) continue;                       // occulté par un obstacle plus proche
+      const sig=1-Math.sqrt(d2)/M_RANGE;
+      if(sameTeam(o.owner,m.owner)){ // allié (même camp ou même lignée)
+        const slot=idx*M_SIG+2; if(sig>mInp[slot])mInp[slot]=sig;
+      } else {
+        // je vois son arrière si je suis derrière lui (produit scalaire)
+        const behind=(Math.cos(o.angle)*-dx + Math.sin(o.angle)*-dy)>0;
+        const slot=idx*M_SIG+(behind?1:0); // 0=avant ennemi, 1=arrière ennemi
+        if(sig>mInp[slot])mInp[slot]=sig;
+      }
+    }
+  }
+  // bases ennemies
+  for(let b=0;b<NB;b++){
+    if(sameTeam(b,m.owner)||ais[b].eliminated) continue;
+    const bb=BASES[b], dx=bb.cx-m.x, dy=bb.cy-m.y, d2=dx*dx+dy*dy;
+    if(d2>M_RANGE*M_RANGE) continue;
+    const rel=normAng(Math.atan2(dy,dx)-m.angle);
+    if(Math.abs(rel)>M_FOV/2) continue;
+    const idx=clamp(Math.round((rel+M_FOV/2)/rayW),0,M_RAYS-1);
+    if(Math.sqrt(d2)>rayObs[idx]) continue;                         // occultée par un obstacle plus proche
+    const sig=1-Math.sqrt(d2)/M_RANGE;
+    const slot=idx*M_SIG+3; if(sig>mInp[slot])mInp[slot]=sig;
+  }
+  // murs / bords (les obstacles comptent comme un mur pour ce capteur)
+  for(let r=0;r<M_RAYS;r++){
+    const a=m.angle+(r*rayW-M_FOV/2), dx=Math.cos(a), dy=Math.sin(a);
+    let t=Math.min(M_RANGE,rayObs[r]);
+    if(dx>1e-6)t=Math.min(t,(W-m.x)/dx); if(dx<-1e-6)t=Math.min(t,(0-m.x)/dx);
+    if(dy>1e-6)t=Math.min(t,(H-m.y)/dy); if(dy<-1e-6)t=Math.min(t,(0-m.y)/dy);
+    if(t<M_RANGE) mInp[r*M_SIG+4]=1-t/M_RANGE;
+  }
+  const o=M_RAYS*M_SIG;
+  mInp[o]=m.energy/S.energyMax;
+  mInp[o+1]=m.speed/MIS_SPEED;
+  // boussole : cap vers la base ennemie vivante la plus proche (fonctionne au-delà de la portée des capteurs)
+  let bd=1e18,bdx=0,bdy=0;
+  for(let b=0;b<NB;b++){
+    if(sameTeam(b,m.owner)||ais[b].eliminated) continue;
+    const bb=BASES[b],dx=bb.cx-m.x,dy=bb.cy-m.y,d2=dx*dx+dy*dy;
+    if(d2<bd){bd=d2;bdx=dx;bdy=dy;}
+  }
+  if(bd<1e18){
+    const rel=normAng(Math.atan2(bdy,bdx)-m.angle);
+    mInp[o+2]=Math.sin(rel);                          // gauche/droite de mon nez
+    mInp[o+3]=Math.cos(rel);                          // devant/derrière
+    mInp[o+4]=clamp(1-Math.sqrt(bd)/(W*0.75),0,1);    // proximité
+  }
+  // type piloté : intercepteur=1, porteur=0.5, standard/sous-munition=0, leurre=-0.5, bélier=-1
+  mInp[o+5]=m.type==='int'?1:m.type==='clu'?0.5:m.type==='dec'?-0.5:m.type==='ram'?-1:0;
+  // alerte défensive : ma base est-elle sous menace établie, et dans quelle direction est-elle ?
+  const home=BASES[m.owner];
+  mInp[o+6]=clamp(ais[m.owner].threatT/1.5,0,1);
+  const relH=normAng(Math.atan2(home.cy-m.y,home.cx-m.x)-m.angle);
+  mInp[o+7]=Math.sin(relH); mInp[o+8]=Math.cos(relH);
+  // mémoire récurrente : les 2 dernières sorties « mémoire » du step précédent
+  mInp[o+9]=m.mem[0]; mInp[o+10]=m.mem[1];
+  // canal de communication de MA LIGNÉE (moyenne des bases vivantes de l'équipe — le « langage » est hérité,
+  // donc mutuellement intelligible entre membres d'une même lignée)
+  {let c0=0,c1=0,n=0;
+   for(const i of TEAMS[teamOfArr[m.owner]]){ if(ais[i].eliminated)continue; c0+=ais[i].comm[0]; c1+=ais[i].comm[1]; n++; }
+   if(n){ mInp[o+11]=c0/n; mInp[o+12]=c1/n; }}
+  // boussole vers la zone de contrôle la plus proche
+  let zd=1e18,zx=0,zy=0;
+  for(const z of zones){const dx=z.x-m.x,dy=z.y-m.y,d2=dx*dx+dy*dy;if(d2<zd){zd=d2;zx=dx;zy=dy;}}
+  if(zd<1e18){
+    const relZ=normAng(Math.atan2(zy,zx)-m.angle);
+    mInp[o+13]=Math.sin(relZ); mInp[o+14]=Math.cos(relZ); mInp[o+15]=clamp(1-Math.sqrt(zd)/(W*0.5),0,1);
+  }
+  // ordre de tir : cap vers la cible que MA BASE m'a désignée en tirant (peut différer de la boussole "plus proche")
+  if(m.orderTgt!=null && m.orderTgt>=0 && !ais[m.orderTgt].eliminated){
+    const ob=BASES[m.orderTgt], odx=ob.cx-m.x, ody=ob.cy-m.y, od2=odx*odx+ody*ody;
+    const relO=normAng(Math.atan2(ody,odx)-m.angle);
+    mInp[o+16]=Math.sin(relO); mInp[o+17]=Math.cos(relO); mInp[o+18]=clamp(1-Math.sqrt(od2)/(W*0.75),0,1);
+  }
+  return mInp;
+}
+
+/* ═══════════════ PERCEPTION + DÉCISION BASE ═══════════════ */
+const bInp=new Float32Array(B_IN);
+function baseDecide(ai){
+  if(ai.eliminated) return;
+  ai.cooldownT-=DT;
+  // perception
+  bInp[0]=Math.min(1.3,(ai.pv+ai.shield)/S.basePV);   // PV + bouclier perçus ensemble
+  bInp[1]=Math.min(1,ai.budgetA/budgetCapA());        // budget perçu relatif au plafond réel
+  bInp[2]=ai.cooldownT<=0?1:0;
+  const enemies=nearestEnemies(ai.id,3);              // les 3 ennemis les plus proches (réseau de taille constante)
+  for(let k=0;k<3;k++){const e=enemies[k];
+    bInp[3+k*2]=(e==null||ais[e].eliminated)?0:ais[e].pv/S.basePV;
+    bInp[4+k*2]=(e==null||ais[e].eliminated)?1:0;}
+  // menace : missile ennemi le plus proche de ma base + comptage des missiles en vol
+  // + vision sectorielle : 8 secteurs autour de la base voient les missiles ennemis dans le périmètre d'observation
+  let nd=1e9,na=0,mine=0,foes=0,ownInt=0;const bg=BASES[ai.id],Rv=defR();
+  const intByOwner=new Array(NB).fill(0);
+  for(let k=0;k<B_SECT;k++) bInp[15+k]=0;
+  for(const m of missiles){
+    if(!m.alive)continue;
+    if(sameTeam(m.owner,ai.id)){ if(m.owner===ai.id){mine++;if(m.type==='int')ownInt++;} continue; }   // coéquipières ≠ menaces
+    foes++;
+    if(m.type==='int')intByOwner[m.owner]++;
+    const dx=m.x-bg.cx,dy=m.y-bg.cy,d=dx*dx+dy*dy;if(d<nd){nd=d;na=Math.atan2(dy,dx);}
+    if(d<Rv*Rv){
+      const sect=clamp(((Math.atan2(dy,dx)+Math.PI)/(2*Math.PI)*B_SECT)|0,0,B_SECT-1);
+      const sig=1-Math.sqrt(d)/Rv;
+      if(sig>bInp[15+sect]) bInp[15+sect]=sig;
+    }
+  }
+  // menace établie : missile ennemi dans le périmètre de défense depuis un moment
+  ai.threatT = (nd < defR()*defR()) ? ai.threatT+DT : 0;
+  bInp[9]=nd<1e9?clamp(1-Math.sqrt(nd)/M_RANGE,0,1):0;
+  bInp[10]=nd<1e9?na/Math.PI:0;
+  bInp[11]=Math.min(1,ai.budgetD/budgetCapD());
+  bInp[12]=Math.min(1,mine/12);                       // mes missiles en vol
+  bInp[13]=Math.min(1,foes/16);                       // missiles ennemis en vol
+  bInp[14]=1-roundTime/S.roundLen;                    // temps restant dans la manche
+  // activité défensive ennemie : intercepteurs en vol par adversaire (repérer la « fenêtre ouverte »)
+  for(let k=0;k<3;k++) bInp[15+B_SECT+k]=enemies[k]==null?0:Math.min(1,intByOwner[enemies[k]]/6);
+  const out=ai.baseBrain.forward(bInp);
+  ai.comm[0]=out[7]; ai.comm[1]=out[8];               // canal de communication vers ses missiles (sens appris)
+  // bouclier : coût 20 budget → +15 PV temporaires (max 40), cooldown 6 s entre deux activations, expire après 8 s.
+  // le seuil ≤25 garantit que chaque activation achète ses 15 points pleins (pas de recharge au compte-gouttes)
+  if(out[6]>0.5 && ai.shieldCd<=0 && ai.budgetD>=20 && ai.shield<=25){
+    ai.budgetD-=20; ai.shield=Math.min(40,ai.shield+15);
+    ai.shieldCd=6; ai.shieldT=8; ai.shields++;
+  }
+  // décision de tir
+  if(out[0]>0 && ai.cooldownT<=0){
+    // choix du type sur l'axe out[5] : bélier < -0.75 < leurre < -0.33 < standard < 0.33 < intercepteur < 0.8 < porteur
+    let type='std';
+    if(out[5]<-0.75 && curriculumOK('ram')) type='ram';
+    else if(out[5]<-0.33 && curriculumOK('dec')) type='dec';
+    else if(out[5]>0.8 && S.cluster && curriculumOK('clu')) type='clu';
+    else if(out[5]>0.33 && S.interceptors && ownInt<7 && curriculumOK('int')) type='int';   // plafond : 7 intercepteurs en vol max (anti-mur)
+    const pool=type==='int'?'budgetD':'budgetA';              // budget séparé : défense (intercepteur) vs attaque
+    const cost=type==='dec'?Math.max(2,Math.round(S.cost*0.3)):(type==='clu'?S.cost*2:S.cost);   // leurre ~30 %, porteur ×2
+    if(ai[pool]<cost) return;
+    // cible = argmax parmi ennemis vivants (donne le cap initial du tir)
+    let best=-Infinity,tgt=-1;
+    for(let k=0;k<3;k++){const e=enemies[k];if(e==null||ais[e].eliminated)continue;if(out[1+k]>best){best=out[1+k];tgt=e;}}
+    if(tgt<0) return;
+    const tb=BASES[tgt];
+    const aim=Math.atan2(tb.cy-bg.cy, tb.cx-bg.cx)+out[4]*0.5; // jitter appris
+    spawnMissile(ai, aim, type, tgt);                          // tgt = l'ordre transmis au missile
+    ai[pool]-=cost;
+    ai.cooldownT=S.cooldown;
+  }
+}
+
+/* ═══════════════ SIMULATION ═══════════════ */
+function heatAdd(x,y,v){if(!heat)return;const gx=(x/HG)|0,gy=(y/HG)|0;if(gx<0||gy<0||gx>=heatW||gy>=heatH)return;heat[gy*heatW+gx]+=v;}
+function boom(x,y,color,n){for(let i=0;i<n;i++)particles.push({x,y,vx:rnd(-1,1)*60,vy:rnd(-1,1)*60,life:rnd(.25,.6),color});}
+
+function updateLeader(){let best=-Infinity;leaderId=-1;for(let i=0;i<NB;i++)if(!ais[i].eliminated&&ais[i].points>best){best=ais[i].points;leaderId=i;}}
+function lm(targetId){return (S.leaderBonus&&targetId===leaderId)?2:1;}
+const defR=()=>Math.max(160,W*0.09)*S.defRMult;      // rayon du périmètre d'observation/défense (suit la taille de map, × slider)
+// plafond de budget proportionnel au revenu : le slider garde un effet réel sur toute sa plage
+// (avant, plafond fixe 80 → le budget était toujours plein et le slider semblait ne rien faire)
+const budgetCapA=()=>clamp(S.budgetRateA*6,60,360);
+const budgetCapD=()=>clamp(S.budgetRateD*6,60,360);
+// Apprentissage progressif (option) : les types avancés se débloquent au fil des manches, pour que le
+// cœur du pilotage/ciblage se stabilise avant que l'espace de recherche ne se complexifie d'un coup.
+function curriculumOK(type){
+  if(!S.curriculum) return true;
+  if(type==='int') return round>=16;
+  if(type==='dec') return round>=31;
+  return round>=46;                                   // 'ram' et 'clu' : les plus tardifs
+}
+
+function step(){
+  roundTime+=DT;
+  // budget + décisions de tir
+  for(const ai of ais){if(ai.eliminated)continue;
+    ai.budgetA=Math.min(budgetCapA(),ai.budgetA+S.budgetRateA*DT);   // budget d'attaque (missiles standards)
+    ai.budgetD=Math.min(budgetCapD(),ai.budgetD+S.budgetRateD*DT);   // budget de défense (intercepteurs)
+    if(ai.shieldCd>0)ai.shieldCd-=DT;                                // intervalle minimal entre deux activations
+    if(ai.shield>0){
+      ai.shield=Math.max(0,ai.shield-1.5*DT);                        // le bouclier se dissipe...
+      ai.shieldT-=DT; if(ai.shieldT<=0)ai.shield=0;                  // ...et expire de toute façon après sa durée de vie
+    }
+    ai.noFireT+=DT; if(ai.noFireT>=40){ai.idle40++; ai.noFireT=0;}   // chaque tranche de 40 s sans tirer sera punie
+    // régénération passive (option) : lente, et seulement hors menace établie — tension tourelle/rush,
+    // sans permettre de guérir en plein combat (threatT est mis à jour dans baseDecide, lu ici avec un step de retard)
+    if(S.pvRegen && ai.threatT<=0 && ai.pv<S.basePV) ai.pv=Math.min(S.basePV, ai.pv+0.5*DT);
+  }
+  // zones de contrôle : un camp SEUL présent dans la zone capte +2 budget/s (zone contestée = personne)
+  for(const z of zones){
+    let owner=-1, mixed=false;
+    for(const m of missiles){
+      if(!m.alive) continue;
+      const dx=m.x-z.x, dy=m.y-z.y;
+      if(dx*dx+dy*dy<z.r*z.r){ if(owner<0)owner=m.owner; else if(!sameTeam(owner,m.owner)){mixed=true;break;} }
+    }
+    z.ctrl=(!mixed && owner>=0 && !ais[owner].eliminated) ? owner : -1;   // contrôle par ÉQUIPE (crédité au premier membre présent)
+    if(z.ctrl>=0){const a=ais[z.ctrl];a.budgetA=Math.min(budgetCapA(),a.budgetA+2*DT);a.zoneT+=DT;}
+  }
+  updateLeader();
+  for(const ai of ais) baseDecide(ai);
+
+  // grille spatiale de PERCEPTION (cellule ≥ M_RANGE → un voisinage 3×3 couvre tout le rayon des capteurs)
+  const sgw=Math.max(1,Math.ceil(W/SCELL)), sgh=Math.max(1,Math.ceil(H/SCELL)), sgMap=new Map();
+  for(const mm of missiles){ if(!mm.alive) continue;
+    const gx=clamp((mm.x/SCELL)|0,0,sgw-1), gy=clamp((mm.y/SCELL)|0,0,sgh-1), k=gy*sgw+gx;
+    const l=sgMap.get(k); if(l) l.push(mm); else sgMap.set(k,[mm]);
+  }
+  const sg={map:sgMap, gw:sgw, gh:sgh, cell:SCELL};
+
+  // pilotage + déplacement des missiles
+  for(const m of missiles){
+    if(!m.alive) continue;
+    m.age+=DT;
+    const brain=m.brain;                                // personnalité individuelle de CE missile, pas le gabarit brut
+    const out=brain.forward(senseMissile(m, sg));
+    m.mem[0]=out[2]; m.mem[1]=out[3];                 // mémoire récurrente : réinjectée au prochain step
+    // porteur de sous-munitions : le pilote choisit lui-même le moment du largage (scission en 3)
+    if(m.type==='clu' && out[4]>0.5 && m.age>0.6){ splitCluster(m); continue; }
+    // récompense dense d'engagement (amorce l'apprentissage), lue depuis les capteurs déjà calculés
+    { const own=ais[m.owner]; let base=0,rear=0,foe=0;
+      for(let r=0;r<M_RAYS;r++){ const o=r*M_SIG; if(mInp[o+3]>base)base=mInp[o+3]; if(mInp[o+1]>rear)rear=mInp[o+1]; const fm=mInp[o]>mInp[o+1]?mInp[o]:mInp[o+1]; if(fm>foe)foe=fm; }
+      if(m.type!=='int') own.shapeM += (base*1.2 + foe*0.2)*DT;   // missile d'attaque/leurre : chercher une base ennemie
+      else own.shapeM += (rear*1.5 + foe*0.4)*DT;                 // intercepteur : se placer derrière un ennemi
+      const c=3*M_SIG; own.shapeM += (mInp[c+1]>mInp[c+3]?mInp[c+1]:mInp[c+3])*0.5*DT; // cible bien centrée dans l'axe
+      // obéissance en vol : facer la cible désignée par la base est récompensé même hors de portée des capteurs —
+      // apprend au pilote à réellement UTILISER l'ordre reçu, pas juste la boussole générique du plus proche
+      const facingOrder=mInp[M_RAYS*M_SIG+17];
+      if(facingOrder>0.2) own.shapeM += facingOrder*0.4*DT;
+      if(m.x<30||m.x>W-30||m.y<30||m.y>H-30) own.wallTime+=DT; // anti « rase-murs » : longer les bords est pénalisé
+      // malus d'errance : aucun ennemi en vue et on s'éloigne durablement de tout objectif
+      if(foe<0.02){
+        const cc=M_RAYS*M_SIG;
+        if(m.type!=='int'){ if(mInp[cc+3]<-0.3) own.awayTime+=DT; }            // dos à la base ennemie (boussole)
+        else { const hb=BASES[m.owner],hdx=m.x-hb.cx,hdy=m.y-hb.cy,R2=defR()*1.6;
+          if(hdx*hdx+hdy*hdy>R2*R2 && (Math.cos(m.angle)*hdx+Math.sin(m.angle)*hdy)>0) own.awayTime+=DT; } // intercepteur loin de chez lui qui s'éloigne encore
+      }
+    }
+    m.angle=normAng(m.angle+out[0]*MIS_TURN*DT);
+    const noEnergy=m.energy<=0;
+    let accel=out[1]*260*m.spdF; if(noEnergy&&accel>0)accel=0;
+    const cap=(noEnergy?MIS_SPEED*0.45:MIS_SPEED)*m.spdF;   // gros intercepteur = plafond de vitesse réduit
+    m.speed=clamp(m.speed+accel*DT, MIS_SPEED*0.25*m.spdF, cap);
+    m.x+=Math.cos(m.angle)*m.speed*DT;
+    m.y+=Math.sin(m.angle)*m.speed*DT;
+    m.trailT+=DT; if(m.trailT>=0.05){ m.trailT=0; m.trail.push({x:m.x,y:m.y}); if(m.trail.length>6) m.trail.shift(); }
+    if(!S.infiniteEnergy) m.energy-=(1.0+1.4*(m.speed/MIS_SPEED))*DT*6;   // consommation ~15/s à pleine vitesse → durée de vie ~9 s
+    // rebond sur les bords : le missile survit mais paie le choc (énergie + fitness)
+    let bounced=false;
+    if(m.x<6){ m.x=6; m.angle=normAng(Math.PI-m.angle); bounced=true; }
+    if(m.x>W-6){ m.x=W-6; m.angle=normAng(Math.PI-m.angle); bounced=true; }
+    if(m.y<6){ m.y=6; m.angle=normAng(-m.angle); bounced=true; }
+    if(m.y>H-6){ m.y=H-6; m.angle=normAng(-m.angle); bounced=true; }
+    if(bounced){
+      ais[m.owner].bounces++;
+      if(!S.infiniteEnergy) m.energy-=12;             // le choc coûte de l'énergie (vitesse bridée si épuisé)
+      m.speed=Math.max(m.speed*0.7, MIS_SPEED*0.25*m.spdF);
+      boom(m.x,m.y,'#8899bb',3);
+    }
+    // à court d'énergie (si l'option énergie est active) → disparition sans dégâts
+    if(!S.infiniteEnergy && m.energy<=-30){ m.alive=false; if(m.kills===0)ais[m.owner].expired++; }
+    // caisses de pillage : ramassées au contact → budget d'attaque + points
+    if(m.alive) for(const c of crates){
+      if(c.taken)continue;
+      const dx=m.x-c.x,dy=m.y-c.y;
+      if(dx*dx+dy*dy<14*14){c.taken=true;const own=ais[m.owner];own.budgetA=Math.min(budgetCapA(),own.budgetA+c.v);own.points+=10;own.cratesGot++;boom(c.x,c.y,'#ffd94f',6);}
+    }
+    // obstacles : le missile est détruit ET c'est compté — puni dans la fitness missile (voir computeFitness)
+    if(m.alive) for(const o of obstacles){const dx=m.x-o.x,dy=m.y-o.y;if(dx*dx+dy*dy<o.r*o.r){m.alive=false;ais[m.owner].obstacleHits++;boom(m.x,m.y,CSS[m.owner],5);break;}}
+  }
+
+  // collisions missile↔missile — grille spatiale : quasi linéaire au lieu de O(n²)
+  const alive=missiles.filter(m=>m.alive);
+  const CELL=64, gw=Math.max(1,Math.ceil(W/CELL)), gh=Math.max(1,Math.ceil(H/CELL)), grid=new Map();
+  alive.forEach((m,i)=>{const gx=clamp((m.x/CELL)|0,0,gw-1),gy=clamp((m.y/CELL)|0,0,gh-1),k=gy*gw+gx;
+    const l=grid.get(k); if(l)l.push(i); else grid.set(k,[i]);});
+  for(let i=0;i<alive.length;i++){
+    const a=alive[i]; if(!a.alive) continue;
+    const [afx,afy]=mFront(a);
+    const gx=clamp((a.x/CELL)|0,0,gw-1), gy=clamp((a.y/CELL)|0,0,gh-1);
+    for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){
+      const nx=gx+ox, ny=gy+oy;
+      if(nx<0||nx>=gw||ny<0||ny>=gh) continue;
+      const cell=grid.get(ny*gw+nx); if(!cell) continue;
+      for(const j of cell){
+        if(j<=i) continue;                            // chaque paire testée une seule fois
+        const b=alive[j]; if(!b.alive||!a.alive) continue;
+        if(sameTeam(a.owner,b.owner) && !S.friendly) continue;
+        const dx=b.x-a.x, dy=b.y-a.y;
+        const md=a.len+b.len+16;
+        if(dx*dx+dy*dy > md*md) continue;             // filtre large adapté à la taille
+        const [bfx,bfy]=mFront(b);
+        // collision de face : avant de A proche de avant de B
+        const fdx=bfx-afx, fdy=bfy-afy;
+        if(fdx*fdx+fdy*fdy < 72){ frontalHit(a,b,(afx+bfx)/2,(afy+bfy)/2); continue; }
+        // avant de A touche arrière de B → B détruit, A marque (×3 si A est un intercepteur)
+        const [brx,bry]=mRear(b);
+        let dxr=brx-afx, dyr=bry-afy;
+        if(dxr*dxr+dyr*dyr < (b.rearR+4)*(b.rearR+4)){
+          b.alive=false; scoreKill(a,b, a.type==='int'?3:1); boom(brx,bry,CSS[a.owner],9); continue;
+        }
+        // symétrique : avant de B touche arrière de A
+        const [arx,ary]=mRear(a);
+        dxr=arx-bfx; dyr=ary-bfy;
+        if(dxr*dxr+dyr*dyr < (a.rearR+4)*(a.rearR+4)){
+          a.alive=false; scoreKill(b,a, b.type==='int'?3:1); boom(arx,ary,CSS[b.owner],9);
+        }
+      }
+    }
+  }
+
+  // collisions missile↔base (les intercepteurs ne touchent pas les bases)
+  for(const m of missiles){
+    if(!m.alive || m.type==='int') continue;
+    for(let b=0;b<NB;b++){
+      if(sameTeam(b,m.owner)||ais[b].eliminated) continue;
+      const g=baseGeom(b);
+      if(m.x>=g.x0-6&&m.x<=g.x1+6&&m.y>=g.y0-6&&m.y<=g.y1+6){
+        m.alive=false;
+        if(m.type==='dec'){ boom(m.x,m.y,CSS[m.owner],5); break; }   // un leurre s'écrase sans dégâts
+        scoreBaseHit(m,b);
+        boom(m.x,m.y,CSS[m.owner],14);
+        break;
+      }
+    }
+  }
+
+  // nettoyage
+  missiles=missiles.filter(m=>m.alive);
+  crates=crates.filter(c=>!c.taken);
+  // particules
+  for(const p of particles){p.x+=p.vx*DT;p.y+=p.vy*DT;p.life-=DT;}
+  particles=particles.filter(p=>p.life>0);
+
+  // fin de manche
+  if(roundTime>=S.roundLen || aliveTeams()<=1) endRound();
+}
+
+// Collision de face impliquant au moins un intercepteur (blindage frontal, jusqu'à 3 destructions)
+function frontalHit(a,b,mx,my){
+  const ai=a.type==='int', bi=b.type==='int';
+  if(!ai && !bi){                                    // deux missiles standard : double explosion, 0 point
+    a.alive=false; b.alive=false;
+    ais[a.owner].frontals++; ais[b.owner].frontals++;
+    blockBonus(a.owner,b); blockBonus(b.owner,a);     // mais bloquer un missile qui fonçait sur sa base paie
+    boom(mx,my,'#ffd0a0',12); return;
+  }
+  const resolve=(atk,def)=>{                          // atk = intercepteur qui encaisse le choc et détruit def
+    def.alive=false;
+    if(atk.owner!==def.owner){ scoreKill(atk,def,1); blockBonus(atk.owner,def); }   // l'intercepteur marque même de face
+    if(--atk.frontHP<=0) atk.alive=false;
+  };
+  if(ai && !bi){ resolve(a,b); ais[b.owner].frontals++; }
+  else if(bi && !ai){ resolve(b,a); ais[a.owner].frontals++; }
+  else {                                              // intercepteur vs intercepteur : chacun encaisse 1
+    const ad=(--a.frontHP<=0), bd=(--b.frontHP<=0);
+    if(ad){ if(!bd&&b.owner!==a.owner)scoreKill(b,a,1); a.alive=false; }
+    if(bd){ if(!ad&&a.owner!==b.owner)scoreKill(a,b,1); b.alive=false; }
+    if(a.alive&&b.alive){                             // les deux survivent : on les écarte
+      const d=Math.hypot(a.x-b.x,a.y-b.y)||1, px=(a.x-b.x)/d, py=(a.y-b.y)/d;
+      a.x+=px*6; a.y+=py*6; b.x-=px*6; b.y-=py*6;
+    }
+  }
+  boom(mx,my,'#ffd0a0',10);
+}
+// Blocage héroïque : détruire DE FACE (même en mourant) un missile ennemi standard qui fonçait
+// sur notre base à moins de défR/2 → points de défense, car c'est le sacrifice qu'on veut voir émerger
+function blockBonus(blockerOwner, threat){
+  if(sameTeam(threat.owner,blockerOwner) || threat.type==='int' || threat.type==='dec') return;   // seuls les types qui menacent la base comptent
+  const bg=BASES[blockerOwner], dx=threat.x-bg.cx, dy=threat.y-bg.cy, R2=defR()*0.5;
+  if(dx*dx+dy*dy>R2*R2) return;
+  if(Math.cos(threat.angle)*-dx + Math.sin(threat.angle)*-dy <= 0) return;   // il ne fonçait pas vers la base
+  const a=ais[blockerOwner], dp=18*lm(threat.owner);
+  a.points+=dp; a.defPts+=dp; a.blocks++;
+  if(a.blocks===2) journal(`🛡️⚔️ Manche ${round} : ${a.name} bloque au corps à corps (2 sacrifices payants) !`,true);
+}
+function scoreKill(killer, victim, mult){
+  mult=mult||1;
+  const a=ais[killer.owner];
+  if(sameTeam(killer.owner,victim.owner)){ a.points-=20; return; }  // tir ami (même camp/lignée) : punition, aucun point
+  if(victim.type==='dec'){                            // détruire un leurre ne vaut presque rien : munition gaspillée,
+    a.points+=2;                                      // et l'appâteur est récompensé d'avoir fait mordre
+    ais[victim.owner].points+=6; ais[victim.owner].decBaits++;
+    return;
+  }
+  a.kills++;
+  killer.kills++;
+  // combo par missile : chaque kill supplémentaire du même tueur vaut plus, plafonné à 75 (×3 pour un intercepteur qui touche l'arrière)
+  const dim = a.kills>20 ? 0.5 : 1;                   // rendement décroissant : au-delà de 20 kills/manche, moitié prix (anti-farming)
+  const per=Math.min(15*killer.kills, 75)*mult*dim;
+  a.points+=per*lm(victim.owner);
+  // obéissance : le missile détruit appartenait au camp que SA BASE lui avait explicitement désigné
+  if(killer.orderTgt===victim.owner){ a.points+=5*lm(victim.owner); a.obeyed++; }
+  // embuscade : kill à proximité d'un obstacle → petit bonus terrain
+  for(const ob of obstacles){const dx=victim.x-ob.x,dy=victim.y-ob.y,rr=ob.r+50;if(dx*dx+dy*dy<rr*rr){a.points+=6;a.ambushes++;break;}}
+  // interception défensive : kill dans le périmètre de SA base → bonus, plafonné (anti-camping)
+  // assist : si la base était SOUS MENACE ÉTABLIE (≥0.5 s), le kill défensif vaut plus — pas de récompense « par hasard »
+  {const bg=BASES[killer.owner],dx=victim.x-bg.cx,dy=victim.y-bg.cy,R=defR();
+   if(dx*dx+dy*dy<R*R && a.defPts<90){
+    const dp=(12+(a.threatT>=0.5?10:0))*lm(victim.owner);
+    a.points+=dp;a.defPts+=dp;a.defKills++;
+    if(a.defKills===3)journal(`🛡️ Manche ${round} : ${a.name} défend son périmètre (3 interceptions) !`);}}
+  // brise-siège : détruire un missile d'un ennemi qui enchaînait les frappes sur notre base
+  {const sc=ais[victim.owner].siegeC[killer.owner], st=ais[victim.owner].siegeT[killer.owner];
+   if(sc>=3 && roundTime-st<3){
+    const bonus=5*Math.min(sc,8)*lm(victim.owner);
+    a.points+=bonus;
+    ais[victim.owner].siegeC[killer.owner]=0;
+    journal(`🛡️💥 Manche ${round} : ${a.name} brise le siège de ${NAMES[victim.owner]} ! +${bonus}`,true);}}
+  if(metrics.firstKill<0){metrics.firstKill=roundTime;journal(`⚔️ Manche ${round} : premier missile détruit par l'arrière à ${roundTime.toFixed(1)} s (${a.name})`);}
+  if(killer.kills===3)journal(`🔥 Manche ${round} : un missile de ${a.name} enchaîne 3 kills ! (${per} pts sur ce kill)`,true);
+  // rébellion notable : ce kill décisif (3ᵉ d'affilée) est fait sur un camp DIFFÉRENT de l'ordre reçu
+  if(killer.kills===3 && killer.orderTgt>=0 && killer.orderTgt!==victim.owner) journal(`🎲 Manche ${round} : le pilote rebelle de ${a.name} ignore ses ordres et enchaîne 3 kills sur un autre camp !`,true);
+  if(S.heatmap)heatAdd(victim.x,victim.y,1);
+}
+function scoreBaseHit(m, b){
+  const a=ais[m.owner], def=ais[b];
+  if(m.type==='ram'){                                 // bélier : brise-bouclier — 0 point sur la base nue, ×3 dégâts au bouclier
+    const abs=Math.min(def.shield,36); def.shield-=abs;
+    def.pv-=(36-abs)/3;                               // le reliquat frappe les PV à taux normal (12 max)
+    a.baseHits++;
+    if(abs>0){
+      const pts=Math.round(abs*2.5*lm(b)); a.points+=pts;   // les points viennent UNIQUEMENT du bouclier détruit
+      if(abs>=15)journal(`🐏 Manche ${round} : bélier de ${a.name} pulvérise ${Math.round(abs)} de bouclier de ${def.name} (+${pts})`);
+    }
+    if(m.orderTgt===b){ a.points+=8*lm(b); a.obeyed++; }      // obéissance : a frappé la base que sa base lui avait désignée
+    lastBaseHit[b]={t:roundTime,by:m.owner};          // ouvre la voie aux charognards
+    if(metrics.firstBaseHit<0)metrics.firstBaseHit=roundTime;
+    if(S.heatmap)heatAdd(m.x,m.y,1.2);
+    // rébellion notable : ce missile visait une AUTRE base et détruit quand même celle-ci — la désobéissance a payé
+    if(def.pv<=0 && m.orderTgt>=0 && m.orderTgt!==b) journal(`🎲 Manche ${round} : rébellion payante — un bélier de ${a.name} ignore son ordre et détruit ${def.name} quand même !`,true);
+    if(def.pv<=0) eliminate(b, a);
+    return;
+  }
+  const dmg=12;
+  const abs=Math.min(def.shield,dmg); def.shield-=abs; def.pv-=(dmg-abs);   // le bouclier encaisse d'abord
+  const hitMul = abs>=dmg ? 0.5 : 1;                  // frappe entièrement absorbée → demi-points, demi-pillage
+  a.baseHits++;
+  const openWin = def.budgetD<S.cost ? 1.5 : 1;       // fenêtre ouverte : défense à sec → frappe opportuniste ×1,5
+  a.points+=Math.round(120*lm(b)*openWin*hitMul);
+  def.points-=Math.round(25*hitMul);                  // punition : se faire toucher coûte des points (moins si absorbé)
+  if(m.orderTgt===b){ a.points+=15*lm(b); a.obeyed++; }      // obéissance : a frappé la base que sa base lui avait désignée
+  // salve coordonnée : ≥2 touches sur la même base en <1,5 s → bonus superlinéaire (retenir ses tirs pour grouper paie)
+  if(roundTime-a.salvoT[b]<1.5){
+    a.salvoC[b]++;
+    const sb=Math.min(a.salvoC[b]-1,3)*40*lm(b);
+    a.points+=sb;
+    if(a.salvoC[b]===2)journal(`💥💥 Manche ${round} : salve de ${a.name} sur ${def.name} ! +${sb}`,true);
+  } else a.salvoC[b]=1;
+  a.salvoT[b]=roundTime;
+  // charognard : frapper une base déjà frappée par un AUTRE camp il y a <2 s → opportunisme récompensé
+  const lh=lastBaseHit[b];
+  if(lh && lh.by>=0 && !sameTeam(lh.by,m.owner) && roundTime-lh.t<4.5){ a.points+=35; a.scav++; }
+  lastBaseHit[b]={t:roundTime,by:m.owner};
+  // vol de budget : une frappe réussie pille l'économie du défenseur
+  {const st=Math.min(8,def.budgetA)*hitMul;def.budgetA-=st;a.budgetA=Math.min(budgetCapA(),a.budgetA+st);}
+  // combo de siège : frappes rapprochées (<3 s) sur la même base → bonus croissant
+  if(roundTime - a.siegeT[b] < 3){
+    a.siegeC[b]++;
+    const extra=Math.min(a.siegeC[b]-1,5)*8*lm(b);
+    a.points+=extra;
+    if(a.siegeC[b]===4)journal(`🔥 Manche ${round} : ${a.name} assiège ${def.name} (frappes en chaîne) !`);
+  } else a.siegeC[b]=1;
+  a.siegeT[b]=roundTime;
+  // Bonus de diversité : toucher plusieurs bases ennemies DIFFÉRENTES dans la même manche
+  if(!a.basesTouched[b]){
+    a.basesTouched[b]=true;
+    const distinct=a.basesTouched.reduce((n,v)=>n+(v?1:0),0);
+    if(distinct===2){a.points+=100;journal(`🎯 Manche ${round} : ${a.name} touche une 2ᵉ base différente ! Bonus +100`,true);}
+    else if(distinct===3){a.points+=250;journal(`🎯🎯 Manche ${round} : ${a.name} a touché les 3 bases ennemies ! Bonus +250`,true);}
+  }
+  if(metrics.firstBaseHit<0){metrics.firstBaseHit=roundTime;journal(`💥 Manche ${round} : première base touchée à ${roundTime.toFixed(1)} s — ${a.name} frappe ${def.name}`,true);}
+  if(S.heatmap)heatAdd(m.x,m.y,1.5);
+  // rébellion notable : ce missile visait une AUTRE base et détruit quand même celle-ci — la désobéissance a payé
+  if(def.pv<=0 && m.orderTgt>=0 && m.orderTgt!==b) journal(`🎲 Manche ${round} : rébellion payante — un missile de ${a.name} ignore son ordre et détruit ${def.name} quand même !`,true);
+  if(def.pv<=0) eliminate(b, a);
+}
+function eliminate(b, killer){
+  const def=ais[b];
+  def.pv=0; def.eliminated=true; def.elimOrder=elimCount++; def.comm=[0,0];
+  def.points-=120;                                    // punition forte : perdre sa base
+  let rew=0;
+  if(killer&&killer!==def){
+    killer.destroyed++;
+    // récompense croissante : plus une base détruit d'ennemis, plus chaque destruction rapporte
+    const TIERS=[0,600,1400,2600];
+    rew=(TIERS[killer.destroyed]||2600)*lm(b);
+    killer.points+=rew;
+  }
+  // pillage : le budget restant de la base éliminée se disperse en caisses ramassables
+  {const tot=Math.max(0,def.budgetA+def.budgetD), n=Math.min(6,Math.ceil(tot/10));
+   for(let k=0;k<n;k++){const ang=rnd(0,Math.PI*2), dd=rnd(50,defR()*0.8);
+     crates.push({x:clamp(BASES[b].cx+Math.cos(ang)*dd,20,W-20),y:clamp(BASES[b].cy+Math.sin(ang)*dd,20,H-20),v:8,taken:false});}
+   if(n>0)journal(`💰 ${def.name} lâche ${n} caisse(s) de budget — premier arrivé, premier servi !`);}
+  journal(`☠️ Manche ${round} : ${def.name} est éliminée à ${roundTime.toFixed(1)} s${killer?` (coup fatal : ${killer.name}, ${killer.destroyed}ᵉ destruction, +${rew})`:''}`,true);
+  // les missiles de la base tombée continuent leur vol jusqu'à destruction naturelle
+  if(S.killcam) slowmoUntil=performance.now()+2000;
+}
+const aliveCount=()=>ais.reduce((n,a)=>n+(a.eliminated?0:1),0);
+const aliveTeams=()=>TEAMS.reduce((n,t)=>n+(t.some(i=>!ais[i].eliminated)?1:0),0);
+
+/* ═══════════════ MANCHES & ÉVOLUTION ═══════════════ */
+function computeFitness(){
+  ais.forEach(a=>{
+    const survive = a.eliminated ? a.elimOrder*25 : 200;            // survivre paie, être éliminé tôt punit
+    const acc = a.firedStd>0 ? a.baseHits/a.firedStd : 0;           // précision d'attaque (touches / tirs)
+    const idle = a.missilesFired<3 ? -120 : 0;                      // punir la passivité (base qui ne tente rien)
+    const eff = a.missilesFired>0 ? a.kills/a.missilesFired : 0;    // efficacité : tuer avec le MOINS de tirs possible
+    const noHit = a.baseHits===0 ? -100 : 0;                        // n'a touché aucune base adverse de la manche
+    const noDef = (a.pv<S.basePV && a.defKills+a.blocks+a.shields===0) ? -80 : 0; // frappé sans aucune action défensive (bouclier compris)
+    const variety = (a.firedStd>=2 && a.firedInt>=2) ? 60 : 0;      // récompenser l'usage des deux types
+    const nF=Math.max(1,a.missilesFired);
+    const avgShape=a.shapeM/nF, avgWall=a.wallTime/nF, avgAway=a.awayTime/nF, avgBounce=a.bounces/nF, avgObs=a.obstacleHits/nF; // normalisé PAR MISSILE : le spam ne gonfle plus le score
+    // ── Fitness IA-Base : score, défense de sa base, précision, activité ──
+    a.fitBase = Math.round(
+        a.points
+      + Math.max(0,a.pv)*1.5                                        // défendre sa base compte double
+      + survive + idle + variety
+      + noHit + noDef                                               // punir : aucune base touchée / frappé sans se défendre
+      - a.idle40*80                                                 // punir chaque tranche de 40 s sans tirer un seul missile
+      + acc*120                                                     // viser juste plutôt que spammer
+      + eff*80                                                      // tuer avec peu de tirs (kills / missiles tirés)
+      + avgShape*8                                                  // qualité moyenne d'engagement de ses missiles
+      + a.defKills*10                                               // défense périmétrique réussie
+      + Math.min(60,a.zoneT*2)                                      // tenir les zones de contrôle paie
+      + a.obeyed*3                                                  // ordres de tir qui se sont révélés utiles
+    );
+    // ── Fitness IA-Missile : efficacité du pilotage + amorçage par récompense dense ──
+    a.fitMissile = Math.round(
+        a.kills*10 + a.baseHits*55 + a.destroyed*160
+      + eff*140                                                     // le pilote le plus létal par munition est favorisé
+      + a.defKills*20                                               // apprendre à patrouiller près de chez soi
+      + a.ambushes*3                                                // exploiter le terrain (kills près des obstacles)
+      + a.blocks*6                                                  // blocages héroïques devant sa base
+      + a.obeyed*8                                                  // a suivi un ordre de tir qui a fonctionné (obéissance payante)
+      + avgShape*15                                                 // engagement moyen par missile (anti-spam)
+      - avgWall*5                                                   // punir le rase-murs
+      - avgBounce*8                                                 // malus par rebond sur un bord
+      - avgObs*12                                                   // percuter un obstacle détruit le missile pour rien : puni plus qu'un simple rebond
+      - avgAway*4                                                   // punir l'errance (fuir toute cible)
+      - a.frontals*0.6                                              // léger malus pour les morts frontales inutiles
+      - a.expired*1.5                                               // missile mort d'épuisement sans aucun kill
+      - a.missilesFired*0.2                                         // léger coût par tir
+      + 30
+    );
+    // ── Fitness DÉFENSE : interceptions au périmètre + base intacte + survie ──
+    a.fitDef = Math.round(
+        a.defPts*2                                                  // points de défense périmétrique gagnés
+      + a.defKills*20                                               // chaque interception défensive compte
+      + Math.max(0,a.pv/S.basePV)*150                               // base préservée (normalisé, indépendant du slider PV)
+      + a.blocks*15                                                 // sacrifices payants au corps à corps
+      + (a.eliminated?0:60)                                         // survivre à la manche
+    );
+  });
+  // fitness à deux étages en mode lignées : 70 % individuel + 30 % moyenne d'équipe
+  // (coopérer paie, mais l'attribution individuelle domine — pas de passager clandestin)
+  if(TEAM_SIZE>1) for(const team of TEAMS){
+    const mB=team.reduce((s,i)=>s+ais[i].fitBase,0)/team.length;
+    const mM=team.reduce((s,i)=>s+ais[i].fitMissile,0)/team.length;
+    for(const i of team){
+      ais[i].fitBase=Math.round(0.7*ais[i].fitBase+0.3*mB);
+      ais[i].fitMissile=Math.round(0.7*ais[i].fitMissile+0.3*mM);
+    }
+  }
+}
+// Évolution générique d'un ensemble de 4 cerveaux selon leur fitness propre.
+// getLin/setLin (optionnels) suivent la LIGNÉE de chaque génome à travers les générations — pur diagnostic
+// de diversité (n'influence aucun comportement), voir lineageCounter et l'affichage dans drawLT().
+function evolveBrains(getBrain, setBrain, fits, hof, label, getLin, setLin){
+  getLin=getLin||(()=>0); setLin=setLin||(()=>{});
+  const order=[...Array(NB).keys()].sort((x,y)=>fits[y]-fits[x]);
+  const gBest=getBrain(order[0]);
+  if(fits[order[0]]>hof.f){hof.f=fits[order[0]];hof.brain=gBest.clone();hof.lineage=getLin(order[0]);}
+  // mutation adaptative PROGRESSIVE : +20 % par génération de stagnation (plafond ×3), remise à zéro dès qu'un record tombe
+  const stag = (hof.lastBest||0)>0 && fits[order[0]] <= hof.lastBest*1.05;
+  hof.stagN = stag ? (hof.stagN||0)+1 : 0;
+  hof.lastBest = Math.max(hof.lastBest||0, fits[order[0]]);
+  const boost=Math.min(3,1+0.2*hof.stagN);
+  // auto-adaptation : les sliders mutR/mutA ne sont plus des taux directs mais des BORNES max pour les σ des génomes
+  const capR=Math.max(0.05,S.mutR), capA=Math.max(0.08,S.mutA);   // ≥ planchers de selfMutate, sinon intervalle inversé
+  if(hof.stagN>=2&&label)journal(`🌡️ Stagnation ${label} ×${hof.stagN} : exploration renforcée (boost ×${boost.toFixed(1)})`);
+  const collapse = hof.brain && fits[order[0]] < 0.35*hof.f;
+  const news=new Array(NB), newLin=new Array(NB);
+  if(TEAM_SIZE>1){
+    // mode LIGNÉES : la championne de chaque équipe sème ses coéquipières (le « langage » de com reste
+    // intelligible par héritage) + un apport du champion global pour la co-évolution inter-lignées
+    for(const team of TEAMS){
+      const ord=team.slice().sort((x,y)=>fits[y]-fits[x]);
+      const best=getBrain(ord[0]), second=getBrain(ord[1]!==undefined?ord[1]:ord[0]);
+      const bestLin=getLin(ord[0]), secondLin=getLin(ord[1]!==undefined?ord[1]:ord[0]);
+      ord.forEach((id,rank)=>{
+        if(rank===0){ news[id]=best.clone(); newLin[id]=bestLin; }                           // championne de lignée intacte
+        else if(rank===1){ news[id]=best.clone().selfMutate(boost,capR,capA); newLin[id]=bestLin; }
+        else {
+          if(R()<0.20){ news[id]=Brain.cross(best,gBest).selfMutate(boost*1.2,capR,capA); newLin[id]=R()<0.5?bestLin:getLin(order[0]); }  // sang du champion global
+          else if(R()<0.12){ news[id]=new Brain(best.nIn,best.nHid,best.nOut); newLin[id]=lineageCounter++; }                             // immigrante
+          else { news[id]=Brain.cross(best,second).selfMutate(boost*1.6,capR,capA); newLin[id]=R()<0.5?bestLin:secondLin; }
+        }
+      });
+    }
+  } else {
+    // mode FFA : évolution globale, généralisée à NB individus
+    const second=getBrain(order[1]);
+    const secondLin=getLin(order[1]);
+    // élitisme sur 2 rangs pour les grandes populations : réduit le risque qu'une manche malchanceuse
+    // fasse perdre un bon génome (avec NB=4, un seul élite laisse assez de place à l'exploration)
+    const eliteN = NB>=8 ? 2 : 1;
+    order.forEach((id,rank)=>{
+      // mutation par rang : le bas du classement explore fort — sans risque, l'archive protège les acquis
+      if(rank<eliteN){ news[id]=getBrain(order[rank]).clone(); newLin[id]=getLin(order[rank]); }             // élitisme : intact
+      else if(rank===eliteN){ news[id]=gBest.clone().selfMutate(boost,capR,capA); newLin[id]=getLin(order[0]); }
+      else if(rank<NB*0.6){ news[id]=Brain.cross(gBest,second).selfMutate(boost*1.4,capR,capA); newLin[id]=R()<0.5?getLin(order[0]):secondLin; }
+      else {
+        if(collapse&&hof.brain){ news[id]=hof.brain.clone().selfMutate(boost*0.5,capR,capA); newLin[id]=hof.lineage!=null?hof.lineage:lineageCounter++; }
+        else if(R()<0.30){ news[id]=new Brain(gBest.nIn,gBest.nHid,gBest.nOut); newLin[id]=lineageCounter++; }  // immigrant aléatoire (30 %)
+        else { news[id]=Brain.cross(gBest,second).selfMutate(boost*1.8,capR,capA); newLin[id]=R()<0.5?getLin(order[0]):secondLin; }
+      }
+    });
+  }
+  for(let i=0;i<NB;i++){ setBrain(i,news[i]); setLin(i,newLin[i]); }
+}
+// Évolution LIMITÉE de la forme/taille des intercepteurs, suivant la fitness missile (moyennée)
+function evolveIntGenes(fits){
+  const order=[...Array(NB).keys()].sort((x,y)=>fits[y]-fits[x]);
+  const best={...ais[order[0]].intGene};
+  order.forEach((id,rank)=>{
+    if(rank===0){ ais[id].intGene={...best}; }        // le meilleur conserve sa forme
+    else {
+      const step=0.06*(0.5+S.mutA);                   // mutation faible = variation limitée
+      ais[id].intGene={
+        size:clamp(best.size+gauss()*step, 0.85, 1.6),
+        wide:clamp(best.wide+gauss()*step, 0.40, 0.85)
+      };
+    }
+  });
+}
+function endRound(){
+  if(evalRound){ finishEval(); return; }              // manche d'évaluation : on mesure, on n'évolue pas
+  // bonus de victoire : dernière base debout avant la fin du temps
+  if(aliveTeams()===1){
+    const survivors=ais.filter(a=>!a.eliminated);
+    survivors.forEach(a=>a.points+=250);
+    const label=TEAM_SIZE>1?`l'équipe ${NAMES[survivors[0].id].split('·')[0]}`:survivors[0].name;
+    journal(`🏆 Manche ${round} : ${label} reste seule debout ! +250`,true);
+  }
+  computeFitness();
+  // archive par action : chaque spécialité garde la PAIRE de cerveaux (base + missile) de son champion.
+  // le seuil « ok » évite de couronner une IA qui n'a pas réellement pratiqué l'action (ex. base jamais attaquée)
+  for(const k in SPECS){
+    const sp=SPECS[k];
+    for(const a of ais){
+      if(!sp.ok(a)) continue;
+      const f=Math.round(sp.score(a));
+      if(!hofSpec[k] || f>hofSpec[k].f){
+        hofSpec[k]={f,baseBrain:a.baseBrain.clone(),missileBrain:a.missileBrain.clone(),name:a.name,round};
+        journal(`${sp.icon}🏅 Record ${sp.label} : ${a.name} (${f}) — génome archivé`,true);
+      }
+    }
+  }
+  history.push({f:ais.map(a=>a.fitBase), d:ais.map(a=>a.fitDef)});
+  if(history.length>300) history.shift();
+  const rank=ais.slice().sort((a,b)=>b.fitBase-a.fitBase);
+  journal(`🏁 Manche ${round} : ${rank.map((a,i)=>`${i+1}.${a.name}(${a.fitBase})`).join(' · ')}`,true);
+  ais.forEach(a=>{a.fitHistB.push(a.fitBase);a.fitHistM.push(a.fitMissile);});
+  // fitness sharing : deux cerveaux quasi identiques se partagent la niche → le moins bon est pénalisé,
+  // ce qui préserve la diversité des stratégies (défenseur / rusher / opportuniste)
+  const shareFits=(get,fits)=>{
+    for(let i=0;i<NB;i++)for(let j=i+1;j<NB;j++){
+      if(sameTeam(i,j)) continue;                 // la similarité INTRA-lignée est voulue, on ne la punit pas
+      const A=get(i),B=get(j),n=Math.min(A.w1.length,B.w1.length);
+      let d=0,c=0; for(let k=0;k<n;k+=7){d+=Math.abs(A.w1[k]-B.w1[k]);c++;}
+      if(c&&d/c<0.12){ const t=fits[i]<fits[j]?i:j; fits[t]-=Math.abs(fits[t])*0.15+30; }
+    }
+  };
+  // réinjection tournante : une spécialité de l'archive (en rotation) réensemence le PIRE individu pour
+  // CE trait précis, légèrement mutée — jamais le champion : l'élitisme de evolveBrains reste intact.
+  const reinject=(kind,avg,setBrain,label)=>{
+    const keys=Object.keys(hofSpec).filter(k=>hofSpec[k]); if(!keys.length||R()>=0.35) return;
+    const k=keys[specRot++%keys.length], src=hofSpec[k], sp=SPECS[k];
+    const worst=[...Array(NB).keys()].sort((x,y)=>avg[x]-avg[y])[0];
+    setBrain(worst, src[kind].clone().selfMutate(0.5,Math.max(0.05,S.mutR),Math.max(0.08,S.mutA)));
+    journal(`♻️ Archive ${sp.icon} ${sp.label} (${src.name}, manche ${src.round}) réinjectée dans le cerveau ${label} de ${ais[worst].name}`);
+  };
+  // cadences DÉCOUPLÉES (voir GENS_PER_BASE/GENS_PER_MISSILE) : chaque brain évolue à son propre rythme
+  if(ais[0].fitHistB.length>=GENS_PER_BASE){
+    const avgB=ais.map(a=>a.fitHistB.reduce((s,v)=>s+v,0)/a.fitHistB.length);
+    ais.forEach(a=>{a.fitHistB=[];});
+    shareFits(i=>ais[i].baseBrain,avgB);
+    evolveBrains(i=>ais[i].baseBrain, (i,b)=>ais[i].baseBrain=b, avgB, hofBase, 'IA-Base',
+      i=>ais[i].lineageBase, (i,v)=>ais[i].lineageBase=v);
+    reinject('baseBrain',avgB,(i,b)=>ais[i].baseBrain=b,'base');
+    journal(`🧬 Évolution des cerveaux BASE (fitness moyennée sur ${GENS_PER_BASE} manches)`);
+  }
+  if(ais[0].fitHistM.length>=GENS_PER_MISSILE){
+    const avgM=ais.map(a=>a.fitHistM.reduce((s,v)=>s+v,0)/a.fitHistM.length);
+    ais.forEach(a=>{a.fitHistM=[];});
+    shareFits(i=>ais[i].missileBrain,avgM);
+    evolveBrains(i=>ais[i].missileBrain, (i,b)=>ais[i].missileBrain=b, avgM, hofMissile, 'IA-Missile',
+      i=>ais[i].lineageMissile, (i,v)=>ais[i].lineageMissile=v);
+    evolveIntGenes(avgM);
+    reinject('missileBrain',avgM,(i,b)=>ais[i].missileBrain=b,'missile');
+    journal(`🧬 Évolution des cerveaux MISSILE (fitness moyennée sur ${GENS_PER_MISSILE} manches)`);
+  }
+  logRoundStats();                                     // tableau de bord long terme (avant le reset des points)
+  round++;
+  if(round%5===0) autosave();                          // sauvegarde auto dans localStorage toutes les 5 manches
+  resetRound();
+  drawGraph(); drawLT();
+  maybeBenchmark();                                    // instantané tous les 25 · évaluation vs champion gelé (≥50 manches)
+}
+/* ═══════════════ LONG TERME & BENCHMARK ═══════════════ */
+function logRoundStats(){
+  const kills=ais.reduce((s,a)=>s+a.kills,0);
+  let w=0; for(let i=1;i<NB;i++) if(ais[i].points>ais[w].points) w=i;   // corrigé : couvrait seulement 4 bases avant le multi-config
+  const sB=ais.reduce((s,a)=>s+a.baseBrain.sigR,0)/NB, sM=ais.reduce((s,a)=>s+a.missileBrain.sigR,0)/NB;
+  const fired=ais.reduce((s,a)=>s+a.missilesFired,0), obeyed=ais.reduce((s,a)=>s+a.obeyed,0);
+  const obeyRate=fired>0?obeyed/fired:0;                // taux d'obéissance de la manche : ordres suivis avec succès / tirs
+  statsLog.push({r:round,k:kills,w,sB,sM,obeyRate});
+  if(statsLog.length>400) statsLog.shift();
+}
+// Toutes les 25 manches : instantané du champion courant. S'il existe un instantané vieux d'au moins 50 manches,
+// la manche suivante devient une ÉVALUATION : Bleu & Jaune jouent ce champion GELÉ, et la différence de points
+// mesure le progrès RÉEL — le graphique de fitness, lui, ne mesure qu'une course aux armements interne.
+function maybeBenchmark(){
+  if(round%25!==0) return;
+  const bB=ais.slice().sort((x,y)=>y.fitBase-x.fitBase)[0].baseBrain.clone();
+  const bM=ais.slice().sort((x,y)=>y.fitMissile-x.fitMissile)[0].missileBrain.clone();
+  snapshots.push({round,base:bB,missile:bM});
+  while(snapshots.length>6) snapshots.shift();
+  const ref=[...snapshots].reverse().find(s=>s.round<=round-50);
+  if(!ref) return;
+  // duel ÉQUITABLE : champions ACTUELS (clonés dans Rouge & Vert) contre champions GELÉS (Bleu & Jaune),
+  // moyenné sur 3 manches pour lisser la variance d'une manche unique
+  const cur=snapshots[snapshots.length-1];
+  // moitié « actuelle » vs moitié « gelée » : par équipes alternées en mode lignées, par bases alternées en FFA
+  const curIdx=[], oldIdx=[];
+  if(TEAM_SIZE>1) TEAMS.forEach((t,ti)=>(ti%2?oldIdx:curIdx).push(...t));
+  else for(let i=0;i<NB;i++)(i%2?oldIdx:curIdx).push(i);
+  evalIdx={cur:curIdx,old:oldIdx};
+  evalRound=true; evalRef=ref.round; evalLeft=3; evalAcc=0;
+  evalSaved=[...Array(NB).keys()].map(i=>({i,b:ais[i].baseBrain,m:ais[i].missileBrain}));
+  for(const i of curIdx){ ais[i].baseBrain=cur.base.clone(); ais[i].missileBrain=cur.missile.clone(); }
+  for(const i of oldIdx){ ais[i].baseBrain=ref.base.clone(); ais[i].missileBrain=ref.missile.clone(); }
+  journal(`📏 Manche ${round} : ÉVALUATION ×3 — champions actuels vs champion gelé de la manche ${evalRef} (ne compte pas pour l'évolution)`,true);
+}
+function finishEval(){
+  const cur=evalIdx.cur.reduce((s,i)=>s+ais[i].points,0), old=evalIdx.old.reduce((s,i)=>s+ais[i].points,0);
+  evalAcc+=cur-old; evalLeft--;
+  if(evalLeft>0){ journal(`📏 Évaluation ${3-evalLeft}/3 : ${cur-old>=0?'+':''}${cur-old}`); resetRound(); return; }
+  const diff=Math.round(evalAcc/3);
+  benchHistory.push({r:round,ref:evalRef,diff});
+  if(benchHistory.length>200) benchHistory.shift();
+  journal(`📏 Benchmark (moyenne de 3 manches) : ${diff>=0?'+':''}${diff} vs champion gelé de la manche ${evalRef} ${diff>0?'✅ progrès réel':'⚠️ pas de progrès mesurable'}`,true);
+  for(const s of evalSaved){ ais[s.i].baseBrain=s.b; ais[s.i].missileBrain=s.m; }
+  evalSaved=null; evalRound=false;
+  round++; resetRound(); drawLT();
+}
+function resetRound(){
+  missiles=[]; particles=[]; crates=[]; roundTime=0; elimCount=0; leaderId=-1;
+  lastBaseHit=Array.from({length:NB},()=>({t:-9,by:-1}));
+  metrics={firstKill:-1,firstBaseHit:-1};
+  if(heat) heat=heat.map(v=>v*0.5);
+  genObstacles();
+  genZones();
+  resetAIsRound();
+}
+// Zones de contrôle : 3 cercles neutres dans la bande centrale, espacés entre eux
+function genZones(){
+  zones=[];
+  const r=Math.max(70,W*0.045);
+  let tries=0;
+  while(zones.length<3 && tries++<100){
+    const x=rnd(W*0.25,W*0.75), y=rnd(H*0.25,H*0.75);
+    let ok=true;
+    for(const z of zones){const dx=x-z.x,dy=y-z.y,min=r*2.4;if(dx*dx+dy*dy<min*min){ok=false;break;}}
+    if(ok)zones.push({x,y,r,ctrl:-1});
+  }
+}
+function fullReset(){
+  round=1; history=[]; hofMissile={f:-1,brain:null}; hofBase={f:-1,brain:null};
+  hofSpec={atk:null,def:null,duel:null,opp:null}; specRot=0;
+  snapshots=[]; benchHistory=[]; statsLog=[]; evalRound=false; evalSaved=null; evalLeft=0; evalAcc=0;
+  initAIs(); resetRound(); document.getElementById('journal').innerHTML='';
+  journal('🔄 Simulation réinitialisée — nouveaux cerveaux aléatoires',true);
+  drawGraph();
+}
+function genObstacles(){
+  obstacles=[];
+  if(S.obstacles) for(let k=0;k<5;k++) obstacles.push({x:rnd(W*0.3,W*0.7),y:rnd(H*0.3,H*0.7),r:rnd(16,34)});
+  genEdgeObstacles();
+}
+// Obstacles posés aléatoirement le long des 4 bords, sans bloquer les bases ni leur zone de tir
+function genEdgeObstacles(){
+  if(!S.edgeObstacles) return;
+  const n=Math.round(4*S.mapScale);
+  let placed=0, tries=0;
+  while(placed<n && tries++<300){
+    const r=rnd(16,34), d=r*0.55, side=irnd(4);
+    let x,y;
+    if(side===0){x=rnd(r,W-r);y=d;}
+    else if(side===1){x=rnd(r,W-r);y=H-d;}
+    else if(side===2){x=d;y=rnd(r,H-r);}
+    else {x=W-d;y=rnd(r,H-r);}
+    let ok=true;
+    for(const b of BASES){const dx=x-b.cx,dy=y-b.cy,min=S.baseW/2+r+70;if(dx*dx+dy*dy<min*min){ok=false;break;}}
+    if(ok)for(const o of obstacles){const dx=x-o.x,dy=y-o.y,min=r+o.r+6;if(dx*dx+dy*dy<min*min){ok=false;break;}}
+    if(ok){obstacles.push({x,y,r});placed++;}
+  }
+}
+
+/* ═══════════════ JOURNAL ═══════════════ */
+function journal(msg,hi){
+  const j=document.getElementById('journal');
+  const d=document.createElement('div'); d.textContent=msg;
+  if(hi){d.style.color='#ffd94f';d.style.fontWeight='600';}
+  j.prepend(d); while(j.children.length>120)j.lastChild.remove();
+}
+
+/* ═══════════════ RENDU ═══════════════ */
+const cv=document.getElementById('sim'), ctx=cv.getContext('2d');
+// clic sur un missile : l'inspecte (son cerveau d'instance s'affiche dans le panneau « Cerveaux des IA »
+// si celui-ci est réglé sur « IA-Missile ») — clic dans le vide : désélectionne
+cv.addEventListener('click', e=>{
+  const rect=cv.getBoundingClientRect();
+  const mx=(e.clientX-rect.left)*(W/rect.width), my=(e.clientY-rect.top)*(H/rect.height);
+  let best=null, bestD=24*24;                         // rayon de sélection en pixels simulation
+  for(const m of missiles){ if(!m.alive) continue; const dx=m.x-mx,dy=m.y-my,d=dx*dx+dy*dy; if(d<bestD){bestD=d;best=m;} }
+  inspectMissile=best;
+});
+function draw(){
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle='#0c1322'; ctx.fillRect(0,0,W,H);
+  // heatmap
+  if(S.heatmap&&heat){
+    let mx=0; for(const v of heat) if(v>mx)mx=v;
+    if(mx>0) for(let gy=0;gy<heatH;gy++)for(let gx=0;gx<heatW;gx++){const v=heat[gy*heatW+gx];if(v<=0)continue;ctx.fillStyle=`rgba(255,120,40,${clamp(v/mx*0.4,0,0.4)})`;ctx.fillRect(gx*HG,gy*HG,HG,HG);}
+  }
+  // bordure
+  ctx.strokeStyle='#1c2b4a'; ctx.lineWidth=2; ctx.strokeRect(1,1,W-2,H-2);
+  // zones de contrôle (teintées aux couleurs du camp qui les tient)
+  for(const z of zones){
+    ctx.beginPath();ctx.arc(z.x,z.y,z.r,0,7);
+    if(z.ctrl>=0){ctx.fillStyle=`hsla(${HUES[z.ctrl]},70%,50%,0.08)`;ctx.fill();}
+    ctx.setLineDash([4,6]);
+    ctx.strokeStyle=z.ctrl>=0?`hsla(${HUES[z.ctrl]},70%,60%,0.5)`:'rgba(150,170,210,0.3)';
+    ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);
+  }
+  // obstacles
+  for(const o of obstacles){ctx.beginPath();ctx.arc(o.x,o.y,o.r,0,7);ctx.fillStyle='#233250';ctx.fill();ctx.strokeStyle='#38507a';ctx.stroke();}
+  // caisses de pillage
+  for(const c of crates){ctx.fillStyle='#ffd94f';ctx.fillRect(c.x-5,c.y-5,10,10);ctx.strokeStyle='#8a6d1a';ctx.strokeRect(c.x-5,c.y-5,10,10);}
+  // bases + barres de PV
+  for(let b=0;b<NB;b++){
+    const g=baseGeom(b), ai=ais[b];
+    ctx.fillStyle = ai.eliminated ? '#2a2f3a' : `hsl(${HUES[b]},70%,45%)`;
+    ctx.fillRect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);
+    ctx.strokeStyle=ai.eliminated?'#555':`hsl(${HUES[b]},80%,72%)`; ctx.lineWidth=2;
+    ctx.strokeRect(g.x0,g.y0,g.x1-g.x0,g.y1-g.y0);
+    // bouclier : halo bleu dont l'intensité suit la charge
+    if(!ai.eliminated && ai.shield>0){
+      ctx.beginPath();ctx.arc(BASES[b].cx,BASES[b].cy,Math.max(g.x1-g.x0,g.y1-g.y0)/2+14,0,7);
+      ctx.strokeStyle=`rgba(120,200,255,${clamp(0.15+ai.shield/50,0,0.8)})`;ctx.lineWidth=3;ctx.stroke();ctx.lineWidth=2;
+    }
+    // barre PV
+    const frac=clamp(ai.pv/S.basePV,0,1), bw=g.x1-g.x0, bh=g.y1-g.y0;
+    ctx.fillStyle='rgba(0,0,0,.5)';
+    if(BASES[b].axis==='h'){ctx.fillRect(g.x0,g.y0-7,bw,4);ctx.fillStyle=CSS[b];ctx.fillRect(g.x0,g.y0-7,bw*frac,4);}
+    else{ctx.fillRect(g.x0-7,g.y0,4,bh);ctx.fillStyle=CSS[b];ctx.fillRect(g.x0-7,g.y0,4,bh*frac);}
+  }
+  // périmètre de défense (kills dedans = bonus)
+  ctx.setLineDash([6,7]);
+  for(let b=0;b<NB;b++){
+    if(ais[b].eliminated) continue;
+    ctx.beginPath();ctx.arc(BASES[b].cx,BASES[b].cy,defR(),0,7);
+    ctx.strokeStyle=`hsla(${HUES[b]},70%,60%,0.16)`;ctx.lineWidth=1;ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  // rayons de vision du missile suivi
+  const spec = missiles.find(m=>m.owner===spectator&&m.alive);
+  if(S.showRays&&spec){
+    const rayW=M_FOV/(M_RAYS-1);
+    for(let r=0;r<M_RAYS;r++){
+      const a=spec.angle+(r*rayW-M_FOV/2);
+      ctx.beginPath();ctx.moveTo(spec.x,spec.y);ctx.lineTo(spec.x+Math.cos(a)*M_RANGE,spec.y+Math.sin(a)*M_RANGE);
+      ctx.strokeStyle='rgba(120,150,200,.10)';ctx.lineWidth=1;ctx.stroke();
+    }
+  }
+  // traînées de vol : rendent visible la « personnalité » individuelle de chaque missile (deux missiles du
+  // même type ne suivent plus des trajectoires identiques, ce qui était invisible à l'œil auparavant)
+  for(const m of missiles){
+    if(!m.trail || m.trail.length<2) continue;
+    ctx.beginPath();
+    m.trail.forEach((p,i)=>{ i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y); });
+    ctx.lineTo(m.x,m.y);
+    ctx.strokeStyle=`hsla(${HUES[m.owner]},70%,60%,0.22)`; ctx.lineWidth=1.2; ctx.stroke();
+  }
+  // missiles
+  for(const m of missiles){
+    const ca=Math.cos(m.angle),sa=Math.sin(m.angle);
+    const L=m.len, fx=m.x+ca*L, fy=m.y+sa*L;
+    const bx=m.x-ca*L*0.7, by=m.y-sa*L*0.7;
+    const px=-sa,py=ca, wHalf=L*m.wide;
+    const lig=m.energy>0?55:34;
+    if(m.type==='int'){
+      // intercepteur : losange large à double contour blanc, taille/forme évolutives
+      const sx=m.x-ca*L*0.15, sy=m.y-sa*L*0.15;
+      ctx.beginPath();ctx.moveTo(fx,fy);ctx.lineTo(sx+px*wHalf,sy+py*wHalf);ctx.lineTo(bx,by);ctx.lineTo(sx-px*wHalf,sy-py*wHalf);ctx.closePath();
+      ctx.fillStyle=`hsl(${HUES[m.owner]},70%,${lig}%)`; ctx.fill();
+      ctx.strokeStyle='#fff'; ctx.lineWidth=1.4; ctx.stroke();
+      // pastilles = blindage frontal restant
+      for(let k=0;k<m.frontHP;k++){ctx.beginPath();ctx.arc(fx-ca*(k*4+2),fy-sa*(k*4+2),1.3,0,7);ctx.fillStyle='#fff';ctx.fill();}
+    } else {
+      ctx.beginPath();ctx.moveTo(fx,fy);ctx.lineTo(bx+px*wHalf,by+py*wHalf);ctx.lineTo(bx-px*wHalf,by-py*wHalf);ctx.closePath();
+      // leurre : silhouette translucide (repérable par l'humain ; pour les capteurs ennemis il est identique au-delà de 60 px)
+      ctx.fillStyle=m.type==='dec'?`hsla(${HUES[m.owner]},70%,${lig}%,0.3)`:`hsl(${HUES[m.owner]},80%,${lig}%)`; ctx.fill();
+      ctx.strokeStyle=`hsl(${HUES[m.owner]},85%,78%)`; ctx.lineWidth=1; ctx.stroke();
+      if(m.type==='ram'){ // bélier : barre frontale blanche
+        ctx.beginPath();ctx.moveTo(fx+px*4,fy+py*4);ctx.lineTo(fx-px*4,fy-py*4);
+        ctx.strokeStyle='#cfe6ff';ctx.lineWidth=2;ctx.stroke();ctx.lineWidth=1;
+      }
+      if(m.type==='clu'){ctx.beginPath();ctx.arc(m.x,m.y,2,0,7);ctx.fillStyle='#fff';ctx.fill();}   // porteur : point central
+    }
+    // point arrière (cible)
+    const [rx,ry]=mRear(m);
+    ctx.beginPath();ctx.arc(rx,ry,m.rearR,0,7);ctx.fillStyle='rgba(8,12,24,.85)';ctx.fill();
+    if(m===spec){ctx.beginPath();ctx.arc(m.x,m.y,L+6,0,7);ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=1.4;ctx.stroke();}
+    if(m===inspectMissile){ctx.beginPath();ctx.arc(m.x,m.y,L+10,0,7);ctx.strokeStyle='#ffd94f';ctx.lineWidth=1.8;ctx.stroke();}
+  }
+  if(inspectMissile && !inspectMissile.alive) inspectMissile=null;   // le missile inspecté est mort : on revient au gabarit
+  // particules
+  for(const p of particles){ctx.globalAlpha=clamp(p.life*2,0,1);ctx.fillStyle=p.color;ctx.fillRect(p.x-1.5,p.y-1.5,3,3);}
+  ctx.globalAlpha=1;
+}
+
+/* ═══════════════ GRAPHIQUE FITNESS ═══════════════ */
+const gcv=document.getElementById('graph'), gctx=gcv.getContext('2d');
+function drawGraph(){
+  const w=gcv.width,h=gcv.height; gctx.clearRect(0,0,w,h);
+  if(history.length<2) return;
+  let mx=1; for(const p of history){for(const v of p.f)if(v>mx)mx=v; if(p.d)for(const v of p.d)if(v>mx)mx=v;}
+  for(let ai=0;ai<NB;ai++){
+    gctx.beginPath();
+    history.forEach((p,i)=>{const x=i/(history.length-1)*(w-8)+4;const y=h-6-(p.f[ai]/mx)*(h-14);i===0?gctx.moveTo(x,y):gctx.lineTo(x,y);});
+    gctx.strokeStyle=CSS[ai];gctx.lineWidth=1.4;gctx.stroke();
+  }
+  // fitness défense en pointillé
+  gctx.setLineDash([3,3]);
+  for(let ai=0;ai<NB;ai++){
+    gctx.beginPath();
+    history.forEach((p,i)=>{const v=p.d?p.d[ai]:0;const x=i/(history.length-1)*(w-8)+4;const y=h-6-(v/mx)*(h-14);i===0?gctx.moveTo(x,y):gctx.lineTo(x,y);});
+    gctx.strokeStyle=CSS[ai];gctx.lineWidth=0.9;gctx.stroke();
+  }
+  gctx.setLineDash([]);
+  gctx.fillStyle='#5a6a88';gctx.font='9px sans-serif';gctx.fillText('max '+mx,6,10);
+}
+
+/* ═══════════════ GRAPHIQUE LONG TERME & BENCHMARK ═══════════════ */
+const ltcv=document.getElementById('ltGraph'), ltctx=ltcv.getContext('2d');
+function drawLT(){
+  const w=ltcv.width,h=ltcv.height; ltctx.clearRect(0,0,w,h);
+  if(statsLog.length>=2){
+    const plot=(vals,color)=>{const mx=Math.max(1,...vals);ltctx.beginPath();
+      vals.forEach((v,i)=>{const x=4+(i/(vals.length-1))*(w-8),y=h-6-(v/mx)*(h-14);i?ltctx.lineTo(x,y):ltctx.moveTo(x,y);});
+      ltctx.strokeStyle=color;ltctx.lineWidth=1.2;ltctx.stroke();};
+    plot(statsLog.map(s=>s.k),'#4fd47f');             // kills / manche
+    plot(statsLog.map(s=>s.sB*100),'#e08a3a');        // σ moyen des bases
+    plot(statsLog.map(s=>s.sM*100),'#3db8ff');        // σ moyen des missiles
+    plot(statsLog.map(s=>(s.obeyRate||0)*100),'#ff6fbf'); // taux d'obéissance aux ordres (%)
+  }
+  if(benchHistory.length){                            // benchmark : points blancs autour de la ligne médiane
+    const mx=Math.max(1,...benchHistory.map(b=>Math.abs(b.diff)));
+    ltctx.strokeStyle='rgba(255,255,255,0.2)';ltctx.beginPath();ltctx.moveTo(4,h/2);ltctx.lineTo(w-4,h/2);ltctx.stroke();
+    ltctx.fillStyle='#fff';
+    benchHistory.forEach((b,i)=>{const x=4+(i/Math.max(1,benchHistory.length-1))*(w-8),y=h/2-(b.diff/mx)*(h/2-8);ltctx.fillRect(x-1.5,y-1.5,3,3);});
+  }
+  const wins=new Array(NB).fill(0); statsLog.forEach(s=>{if(s.w<NB)wins[s.w]++;});
+  let winTxt;
+  if(TEAM_SIZE>1){
+    const tw=TEAMS.map(t=>t.reduce((s,i)=>s+wins[i],0));
+    winTxt=TEAMS.map((t,ti)=>`<span style="color:${CSS[t[0]]}">${NAMES[t[0]].split('·')[0]} ${tw[ti]}</span>`).join(' · ');
+  } else winTxt=NAMES.map((n,i)=>`<span style="color:${CSS[i]}">${n} ${wins[i]}</span>`).join(' · ');
+  const lastB=benchHistory[benchHistory.length-1];
+  // diversité : nombre de lignées DISTINCTES encore vivantes dans la population (diagnostic, n'influence rien)
+  const linB=new Set(ais.map(a=>a.lineageBase)).size, linM=new Set(ais.map(a=>a.lineageMissile)).size;
+  document.getElementById('ltLegend').innerHTML=
+    `Victoires (aux points) : ${winTxt}`
+    +(lastB?`<br>Dernier benchmark (manche ${lastB.r}, réf. manche ${lastB.ref}) : <b>${lastB.diff>=0?'+':''}${lastB.diff}</b>`:'')
+    +`<br>Lignées vivantes : ${linB}/${NB} base · ${linM}/${NB} missile`;
+}
+
+/* ═══════════════ VIZ CERVEAU ═══════════════ */
+const bcv=document.getElementById('brain'), bctx=bcv.getContext('2d');
+function drawBrain(){
+  const kind=document.getElementById('selBrainKind').value;
+  const inspecting = kind==='missile' && inspectMissile && inspectMissile.alive;
+  const br = inspecting ? inspectMissile.brain : (kind==='missile' ? ais[spectator].missileBrain : ais[spectator].baseBrain);
+  document.getElementById('inspectRow').style.display = inspecting ? 'flex' : 'none';
+  if(inspecting){
+    const li=inspectMissile.brain.lastIn, co=M_RAYS*M_SIG;   // offset du canal de comm dans le vecteur d'entrée
+    const ord=inspectMissile.orderTgt>=0?NAMES[inspectMissile.orderTgt]:'—';
+    document.getElementById('inspectLabel').textContent =
+      `#${inspectMissile.id} (${NAMES[inspectMissile.owner]}, ${inspectMissile.type}) · ordre:${ord} · comm reçu:(${li[co+11].toFixed(2)},${li[co+12].toFixed(2)})`;
+  }
+  const w=bcv.width,h=bcv.height; bctx.clearRect(0,0,w,h);
+  const nIn=br.nIn,nHid=br.nHid,nOut=br.nOut;
+  const xIn=20,xHid=w/2,xOut=w-20;
+  const pIn=i=>8+(i/(Math.max(1,nIn-1)))*(h-16);
+  const pHid=j=>12+(j/(Math.max(1,nHid-1)))*(h-24);
+  const pOut=k=>h/2+(k-(nOut-1)/2)*Math.min(40,(h-24)/Math.max(1,nOut-1));
+  for(let i=0;i<nIn;i++){const act=br.lastIn[i];if(Math.abs(act)<0.03)continue;
+    for(let j=0;j<nHid;j++){const wgt=br.w1[i*nHid+j],s=Math.abs(wgt*act);if(s<0.14)continue;
+      bctx.beginPath();bctx.moveTo(xIn,pIn(i));bctx.lineTo(xHid,pHid(j));
+      bctx.strokeStyle=wgt*act>0?`rgba(77,255,170,${clamp(s*0.5,0,.6)})`:`rgba(255,90,90,${clamp(s*0.5,0,.6)})`;bctx.lineWidth=0.7;bctx.stroke();}}
+  for(let j=0;j<nHid;j++){const act=br.lastHid[j];
+    for(let k=0;k<nOut;k++){const wgt=br.w2[j*nOut+k],s=Math.abs(wgt*act);if(s<0.1)continue;
+      bctx.beginPath();bctx.moveTo(xHid,pHid(j));bctx.lineTo(xOut,pOut(k));
+      bctx.strokeStyle=wgt*act>0?`rgba(77,255,170,${clamp(s*0.6,0,.8)})`:`rgba(255,90,90,${clamp(s*0.6,0,.8)})`;bctx.lineWidth=0.9;bctx.stroke();}}
+  for(let i=0;i<nIn;i++){const a=br.lastIn[i];bctx.beginPath();bctx.arc(xIn,pIn(i),2,0,7);bctx.fillStyle=`hsla(150,80%,${40+a*40}%,1)`;bctx.fill();}
+  for(let j=0;j<nHid;j++){const a=br.lastHid[j];bctx.beginPath();bctx.arc(xHid,pHid(j),3,0,7);bctx.fillStyle=a>0?`rgba(77,255,170,${.3+Math.abs(a)*.7})`:`rgba(255,90,90,${.3+Math.abs(a)*.7})`;bctx.fill();}
+  const labels = kind==='missile'?['tourner','accél.','mém.1','mém.2','larguer']:['tirer','cible1','cible2','cible3','angle','type','bouclier','com1','com2'];
+  for(let k=0;k<nOut;k++){const a=br.lastOut[k];bctx.beginPath();bctx.arc(xOut,pOut(k),4.5,0,7);
+    bctx.fillStyle=a>0?`rgba(77,255,170,${.4+Math.abs(a)*.6})`:`rgba(255,90,90,${.4+Math.abs(a)*.6})`;bctx.fill();
+    bctx.fillStyle='#8899bb';bctx.font='8px sans-serif';bctx.textAlign='right';bctx.fillText(labels[k]||('o'+k),xOut-8,pOut(k)+3);bctx.textAlign='left';}
+}
+
+/* ═══════════════ STATS ═══════════════ */
+function updateStats(){
+  const box=document.getElementById('statsBox'); let html='';
+  ais.forEach(a=>{
+    const pvf=clamp(a.pv/S.basePV,0,1)*100;
+    html+=`<div class="aiRow" style="border-color:${CSS[a.id]}">
+      <div class="hd"><span style="color:${CSS[a.id]}">${a.eliminated?'☠️ ':''}${a.name}</span>
+      <span style="margin-left:auto;color:#fff">${a.points} pts${a.id===leaderId?' 👑':''}</span></div>
+      <div class="bar"><div style="width:${pvf}%;background:${CSS[a.id]}"></div></div>
+      <div class="bar" style="height:4px"><div style="width:${clamp(a.budgetA/budgetCapA(),0,1)*100}%;background:#e08a3a"></div></div>
+      <div class="bar" style="height:4px"><div style="width:${clamp(a.budgetD/budgetCapD(),0,1)*100}%;background:#3db8ff"></div></div>
+      <div class="st">PV ${Math.max(0,Math.round(a.pv))}${a.shield>0?` ⛨${Math.round(a.shield)}`:''} · atk ${Math.round(a.budgetA)} / def ${Math.round(a.budgetD)} · tirs ${a.missilesFired} · kills ${a.kills} · déf 🛡${a.defKills} · base ${a.baseHits} · obéi ${a.obeyed}${(S.obstacles||S.edgeObstacles)?` · 💥obs ${a.obstacleHits}`:''} · Ø${a.intGene.size.toFixed(2)} · fitM ${a.fitMissile} · fitD ${a.fitDef} · σ ${(a.baseBrain.sigR*100).toFixed(0)}/${(a.missileBrain.sigR*100).toFixed(0)}%</div>
+    </div>`;
+  });
+  {const arch=Object.keys(SPECS).filter(k=>hofSpec[k]).map(k=>`${SPECS[k].icon} ${escapeHtml(hofSpec[k].name)} ${(+hofSpec[k].f)||0}`).join(' · ');
+   if(arch) html+=`<div class="hint">🏅 Archive des champions : ${arch}</div>`;}
+  box.innerHTML=html;
+  document.getElementById('roundInfo').textContent=`Manche ${round} · ${roundTime.toFixed(0)}/${S.roundLen}s · ${aliveCount()} en vie · ${missiles.length} missiles`;
+  document.getElementById('metricsInfo').textContent=`1er kill ${metrics.firstKill>=0?metrics.firstKill.toFixed(1)+'s':'—'} · 1re base ${metrics.firstBaseHit>=0?metrics.firstBaseHit.toFixed(1)+'s':'—'}`;
+}
+
+/* ═══════════════ UI ═══════════════ */
+const $=id=>document.getElementById(id);
+function bindSlider(sid,vid,key,fmt,scale=1){const el=$(sid);const f=fmt||(v=>v);const set=v=>{S[key]=v*scale;$(vid).textContent=f(v);};el.addEventListener('input',e=>set(parseFloat(e.target.value)));set(parseFloat(el.value));}
+bindSlider('sBasePV','vBasePV','basePV');
+bindSlider('sBudgetA','vBudgetA','budgetRateA');
+bindSlider('sBudgetD','vBudgetD','budgetRateD');
+bindSlider('sCost','vCost','cost');
+bindSlider('sCooldown','vCooldown','cooldown',v=>v.toFixed(1));
+bindSlider('sRoundLen','vRoundLen','roundLen');
+bindSlider('sBaseW','vBaseW','baseW');
+bindSlider('sEnergy','vEnergy','energyMax');
+bindSlider('sDefR','vDefR','defRMult',v=>v.toFixed(1));
+bindSlider('sInstJ','vInstJ','instJitter',v=>v.toFixed(2));
+bindSlider('sMutR','vMutR','mutR',v=>v+'%',0.01);
+bindSlider('sMutA','vMutA','mutA',v=>v.toFixed(2));
+
+$('chkKillcam').onchange=e=>S.killcam=e.target.checked;
+$('chkHeatmap').onchange=e=>{S.heatmap=e.target.checked;if(S.heatmap&&!heat)heat=new Float32Array(heatW*heatH);};
+$('chkFriendly').onchange=e=>S.friendly=e.target.checked;
+$('chkObstacles').onchange=e=>{S.obstacles=e.target.checked;genObstacles();};
+$('btnEdgeObs').onclick=()=>{
+  S.edgeObstacles=!S.edgeObstacles;
+  $('btnEdgeObs').textContent=S.edgeObstacles?'🧱 Obstacles sur les bords : ON':'🧱 Obstacles sur les bords : OFF';
+  genObstacles();
+  journal(S.edgeObstacles?'🧱 Obstacles de bord activés (placement aléatoire, régénérés chaque manche)':'🧱 Obstacles de bord désactivés');
+};
+$('btnEdgeObsRegen').onclick=()=>{if(S.edgeObstacles||S.obstacles)genObstacles();};
+$('chkInfEnergy').onchange=e=>{S.infiniteEnergy=e.target.checked;if(!e.target.checked)missiles.forEach(m=>m.energy=Math.max(m.energy,S.energyMax*0.5));};
+$('chkInt').onchange=e=>S.interceptors=e.target.checked;
+$('chkCluster').onchange=e=>S.cluster=e.target.checked;
+$('chkPvRegen').onchange=e=>S.pvRegen=e.target.checked;
+$('chkCurriculum').onchange=e=>S.curriculum=e.target.checked;
+function setMapScale(scale){
+  W=Math.round(BASE_UNIT*scale); H=W;
+  cv.width=W; cv.height=H;
+  layoutBases(); computeHeatDims();
+  heat = S.heatmap ? new Float32Array(heatW*heatH) : null;
+  S.mapScale=scale;
+  resetRound();
+}
+$('sMap').addEventListener('input',e=>{const v=parseFloat(e.target.value);$('vMap').textContent=v;setMapScale(v);});
+$('chkLeaderBonus').onchange=e=>S.leaderBonus=e.target.checked;
+$('chkRays').onchange=e=>S.showRays=e.target.checked;
+
+$('btnResetBase').onclick=()=>{ais.forEach(a=>{a.baseBrain=new Brain(B_IN,B_HID,B_OUT);a.fitHistB=[];});hofBase={f:-1,brain:null};resetRound();journal('🎲 Génomes des IA-Base réinitialisés (aléatoires)',true);};
+$('btnResetMissile').onclick=()=>{ais.forEach(a=>{a.missileBrain=new Brain(M_IN,M_HID,M_OUT);a.fitHistM=[];});hofMissile={f:-1,brain:null};resetRound();journal('🎲 Génomes des IA-Missile réinitialisés (aléatoires)',true);};
+$('btnDeselect').onclick=()=>{inspectMissile=null;};
+
+$('pauseBtn').onclick=()=>{paused=!paused;$('pauseBtn').textContent=paused?'▶ Reprendre':'⏸ Pause';};
+$('nextBtn').onclick=()=>{endRound();};
+$('resetBtn').onclick=fullReset;
+document.querySelectorAll('#speedBtns button').forEach(b=>{b.onclick=()=>{S.simSpeed=parseInt(b.dataset.s);document.querySelectorAll('#speedBtns button').forEach(x=>x.classList.remove('on'));b.classList.add('on');};});
+
+function rebuildSpectator(){
+  const sel=$('selSpectator'); sel.innerHTML='';
+  NAMES.forEach((n,i)=>{const o=document.createElement('option');o.value=i;o.textContent=n;sel.appendChild(o);});
+  spectator=0; sel.value=0;
+}
+$('selSpectator').onchange=e=>spectator=parseInt(e.target.value);
+function applyConfig(key){
+  // amorçage : les dimensions de réseau (B_IN/M_IN…) sont FIXES quel que soit NB, donc les génomes archivés
+  // restent directement compatibles d'une configuration à l'autre — on les garde avant que fullReset() les efface,
+  // pour donner à la nouvelle population une longueur d'avance au lieu de repartir de zéro à chaque changement.
+  const priorArchive = Object.values(hofSpec).filter(v=>v);
+  setupConfig(key);
+  const cfg=CONFIGS[key];
+  if(S.mapScale<cfg.minMap){ $('sMap').value=cfg.minMap; $('vMap').textContent=cfg.minMap; S.mapScale=cfg.minMap; }
+  fullReset();
+  if(priorArchive.length){
+    for(let i=0;i<NB;i++){
+      if(R()<0.5){                                    // ~la moitié de la population part d'un champion archivé,
+        const src=priorArchive[irnd(priorArchive.length)];   // le reste reste aléatoire pour garder l'exploration
+        ais[i].baseBrain=src.baseBrain.clone().selfMutate(0.6,Math.max(0.05,S.mutR),Math.max(0.08,S.mutA));
+        ais[i].missileBrain=src.missileBrain.clone().selfMutate(0.6,Math.max(0.05,S.mutR),Math.max(0.08,S.mutA));
+      }
+    }
+    journal(`🏅 Amorçage : une partie de la nouvelle population hérite des champions archivés de la configuration précédente`,true);
+  }
+  setMapScale(S.mapScale);                            // applique le layout de la nouvelle config
+  journal(`🗺️ Configuration : ${cfg.label} — ${NB} bases${TEAM_SIZE>1?', évolution par lignées':''}`,true);
+}
+$('selConfig').onchange=e=>applyConfig(e.target.value);
+
+// Resynchronise tous les contrôles avec l'état S (utilisé après un import)
+function syncUI(){
+  const set=(sid,vid,val,fmt)=>{$(sid).value=val;$(vid).textContent=fmt?fmt(val):val;};
+  set('sBasePV','vBasePV',S.basePV);
+  set('sBudgetA','vBudgetA',S.budgetRateA);
+  set('sBudgetD','vBudgetD',S.budgetRateD);
+  set('sCost','vCost',S.cost);
+  set('sCooldown','vCooldown',S.cooldown,v=>v.toFixed(1));
+  set('sRoundLen','vRoundLen',S.roundLen);
+  set('sBaseW','vBaseW',S.baseW);
+  set('sEnergy','vEnergy',S.energyMax);
+  set('sDefR','vDefR',S.defRMult,v=>v.toFixed(1));
+  set('sInstJ','vInstJ',S.instJitter,v=>v.toFixed(2));
+  set('sMap','vMap',S.mapScale);
+  set('sMutR','vMutR',Math.round(S.mutR*100),v=>v+'%');
+  set('sMutA','vMutA',S.mutA,v=>v.toFixed(2));
+  $('chkKillcam').checked=S.killcam; $('chkHeatmap').checked=S.heatmap;
+  $('chkFriendly').checked=S.friendly; $('chkObstacles').checked=S.obstacles;
+  $('chkInfEnergy').checked=S.infiniteEnergy; $('chkInt').checked=S.interceptors;
+  $('chkCluster').checked=S.cluster;
+  $('chkPvRegen').checked=S.pvRegen;
+  $('chkCurriculum').checked=S.curriculum;
+  $('selConfig').value=S.config;
+  $('chkLeaderBonus').checked=S.leaderBonus; $('chkRays').checked=S.showRays;
+  $('btnEdgeObs').textContent=S.edgeObstacles?'🧱 Obstacles sur les bords : ON':'🧱 Obstacles sur les bords : OFF';
+  document.querySelectorAll('#speedBtns button').forEach(b=>b.classList.toggle('on',parseInt(b.dataset.s)===S.simSpeed));
+}
+
+function exportData(){
+  return {round,S,hofMissile:hofMissile.brain?{f:hofMissile.f,brain:hofMissile.brain.toJSON()}:null,
+    hofBase:hofBase.brain?{f:hofBase.f,brain:hofBase.brain.toJSON()}:null,
+    hofSpec:Object.fromEntries(Object.entries(hofSpec).filter(([,v])=>v)
+      .map(([k,v])=>[k,{f:v.f,name:v.name,round:v.round,baseBrain:v.baseBrain.toJSON(),missileBrain:v.missileBrain.toJSON()}])),
+    ais:ais.map(a=>({name:a.name,intGene:{...a.intGene},baseBrain:a.baseBrain.toJSON(),missileBrain:a.missileBrain.toJSON()})),
+    bench:benchHistory.slice(-200), stats:statsLog.slice(-400)};
+}
+// Applique un état exporté (fichier ou autosave). Renvoie le nombre de cerveaux rejetés (dimensions incompatibles).
+function applyData(d){
+  if(d.S&&d.S.config&&CONFIGS[d.S.config]&&d.S.config!==S.config) setupConfig(d.S.config);   // structure d'abord
+  if(d.S)safeAssign(S,d.S); round=(+d.round)||1;
+  let skipped=0;
+  if(d.ais)d.ais.forEach((sa,i)=>{if(!ais[i])return;
+    const bb=Brain.fromJSONChecked(sa.baseBrain,B_IN,B_HID,B_OUT), mb=Brain.fromJSONChecked(sa.missileBrain,M_IN,M_HID,M_OUT);
+    if(bb)ais[i].baseBrain=bb; else skipped++;
+    if(mb)ais[i].missileBrain=mb; else skipped++;
+    if(sa.intGene)ais[i].intGene={size:clamp(+sa.intGene.size||1.2,0.85,1.6),wide:clamp(+sa.intGene.wide||0.6,0.40,0.85)};});
+  if(d.hofMissile){const b=Brain.fromJSONChecked(d.hofMissile.brain,M_IN,M_HID,M_OUT);if(b)hofMissile={f:d.hofMissile.f,brain:b};else skipped++;}
+  if(d.hofBase){const b=Brain.fromJSONChecked(d.hofBase.brain,B_IN,B_HID,B_OUT);if(b)hofBase={f:d.hofBase.f,brain:b};else skipped++;}
+  const specSrc=d.hofSpec || (d.hofDef?{def:d.hofDef}:null);   // rétrocompat : anciens exports avec hofDef seul
+  if(specSrc)for(const k in specSrc){
+    if(!(k in hofSpec)||!specSrc[k])continue;
+    const bb=Brain.fromJSONChecked(specSrc[k].baseBrain,B_IN,B_HID,B_OUT),mb=Brain.fromJSONChecked(specSrc[k].missileBrain,M_IN,M_HID,M_OUT);
+    // champs numériques forcés en Number, nom tronqué : un fichier importé peut être forgé par un tiers,
+    // on ne fait jamais confiance à son typage (protège aussi bien contre la corruption que l'injection)
+    if(bb&&mb)hofSpec[k]={f:(+specSrc[k].f)||0,name:String(specSrc[k].name||'').slice(0,40),round:(+specSrc[k].round)||0,baseBrain:bb,missileBrain:mb};else skipped++;
+  }
+  if(Array.isArray(d.bench)) benchHistory=d.bench.map(b=>({r:(+b.r)||0,ref:(+b.ref)||0,diff:(+b.diff)||0})).filter(b=>Number.isFinite(b.diff));
+  if(Array.isArray(d.stats)) statsLog=d.stats;
+  syncUI(); setMapScale(S.mapScale);                  // resynchronise sliders/cases/vitesse ET applique la taille de map
+  drawLT();
+  return skipped;
+}
+function autosave(){ try{ localStorage.setItem('gdm_autosave', JSON.stringify(exportData())); }catch(e){} }
+
+$('btnExport').onclick=()=>{
+  const blob=new Blob([JSON.stringify(exportData())],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`guerre_missiles_manche${round}.json`;a.click();
+};
+$('btnImport').onclick=()=>$('fileImport').click();
+$('fileImport').addEventListener('change',e=>{
+  const file=e.target.files[0];if(!file)return;const r=new FileReader();
+  r.onload=()=>{try{
+    const skipped=applyData(JSON.parse(r.result));
+    journal('⬆ Génomes importés'+(skipped?` — ${skipped} cerveau(x) ignoré(s) : dimensions incompatibles avec cette version, génomes actuels conservés`:''),true);
+  }catch(err){alert('Fichier invalide : '+err.message);}};
+  r.readAsText(file); e.target.value='';
+});
+$('btnRestore').onclick=()=>{
+  const raw=localStorage.getItem('gdm_autosave');
+  if(!raw){journal('♻ Aucune sauvegarde automatique trouvée');return;}
+  try{const skipped=applyData(JSON.parse(raw));
+    journal('♻ Sauvegarde auto restaurée'+(skipped?` (${skipped} cerveau(x) incompatible(s) ignoré(s))`:''),true);
+  }catch(err){alert('Sauvegarde corrompue : '+err.message);}
+};
+$('btnSeed').onclick=()=>{
+  const v=prompt('Seed RNG (entier) — la simulation sera réinitialisée :', String(rngSeed0));
+  if(v===null)return;
+  setSeed(parseInt(v)||0); fullReset();
+  journal(`🎲 Seed RNG fixé à ${rngSeed0} — simulation reproductible`,true);
+};
+
+// Préréglages : sauvegardent uniquement S (réglages), pas les génomes — comparer vite plusieurs configurations
+function presetStore(){ try{return JSON.parse(localStorage.getItem('gdm_presets')||'{}');}catch(e){return {};} }
+function rebuildPresetSelect(){
+  const sel=$('selPreset'); sel.innerHTML='';
+  const names=Object.keys(presetStore()).sort();
+  if(!names.length){ const o=document.createElement('option'); o.textContent='(aucun préréglage)'; sel.appendChild(o); return; }
+  names.forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;sel.appendChild(o);});
+}
+$('btnPresetSave').onclick=()=>{
+  const name=$('txtPresetName').value.trim(); if(!name){alert('Donne un nom au préréglage.');return;}
+  const store=presetStore(); store[name]={...S}; localStorage.setItem('gdm_presets',JSON.stringify(store));
+  $('txtPresetName').value=''; rebuildPresetSelect(); journal(`💾 Préréglage « ${name} » sauvegardé`,true);
+};
+$('btnPresetLoad').onclick=()=>{
+  const name=$('selPreset').value; const store=presetStore(); if(!store[name])return;
+  const preset=store[name];
+  if(preset.config && preset.config!==S.config) setupConfig(preset.config);
+  safeAssign(S,preset);
+  fullReset(); syncUI(); setMapScale(S.mapScale);
+  journal(`📂 Préréglage « ${name} » chargé`,true);
+};
+$('btnPresetDel').onclick=()=>{
+  const name=$('selPreset').value; const store=presetStore(); if(!store[name])return;
+  delete store[name]; localStorage.setItem('gdm_presets',JSON.stringify(store));
+  rebuildPresetSelect(); journal(`🗑 Préréglage « ${name} » supprimé`);
+};
+rebuildPresetSelect();
+
+/* ═══════════════ BOUCLE ═══════════════ */
+let frame=0;
+function loop(){
+  const slow = S.killcam && performance.now()<slowmoUntil;
+  if(!paused){
+    if(slow){ if(frame%3===0) step(); }               // ralenti réel : 1 step toutes les 3 frames (~×0.33)
+    else for(let i=0;i<S.simSpeed;i++) step();
+  }
+  if(S.simSpeed<25||frame%2===0) draw();              // mode turbo : à ≥×25 on saute une frame de rendu sur deux
+  if(++frame%6===0){updateStats();drawBrain();}
+  requestAnimationFrame(loop);
+}
+
+setupConfig(S.config); setMapScale(S.mapScale); drawGraph(); drawLT();
+journal(`🚀 Simulation lancée : ${CONFIGS[S.config].label}, 2 IA évolutives (base + missile)`,true);
+journal(`🎲 Seed RNG : ${rngSeed0}`);
+if(localStorage.getItem('gdm_autosave')) journal('💾 Sauvegarde auto disponible — bouton « ♻ Restaurer auto » dans Export / Import');
+loop();
+</script>
+</body>
+</html>
